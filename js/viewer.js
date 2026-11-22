@@ -255,7 +255,15 @@
   // mode: 'quiz', or the timed 'name' (name all) and 'find' (find all).
   // group: which of the category's `groups` (bones, muscles, organs), if it has them.
   const settings = { category: CATEGORIES[0].id, count: 10, body: 'male', mode: 'quiz', group: null };
-  const category = () => CATEGORIES.find((c) => c.id === settings.category);
+  // Two categories drawn from all the others: Focused asks the questions
+  // the player added with the focus button (js/focus.js), Memorize those
+  // marked `rote` (acronyms, numbers, lists to learn by heart).
+  const allQuestions = () => CATEGORIES.flatMap((c) => c.questions);
+  const FOCUSED = { id: 'focused', named: false,
+    get questions() { return allQuestions().filter((q) => FOCUS.has(q.id)); } };
+  const ROTE = { id: 'rote', named: false, questions: allQuestions().filter((q) => q.rote) };
+  const MIXES = [ROTE, FOCUSED];
+  const category = () => [...CATEGORIES, ...MIXES].find((c) => c.id === settings.category);
   const group = () => category().groups?.find((g) => g.id === settings.group);
   // One entry per answered question, for the overview at the end.
   let history = [], marked = [];
@@ -303,6 +311,54 @@
       group.add(label);
     }
     return group;
+  }
+  // Where a blunt blow landed, for questions with `impact`: a red patch on
+  // the skin over a part, drawn while the question is asked. Each site is
+  // the centre of a part's vertices (one side's only, for a paired part:
+  // patient's right is -x), seen from `dir` (+z is the front).
+  const IMPACTS = {
+    upper_abdomen: { part: 'pancreas', dir: [0, 0, 1], center: true },
+    right_lower_ribs: { part: 'liver', side: -1, dir: [-0.6, 0, 1] },
+    left_lower_ribs: { part: 'spleen', dir: [0.8, 0, 0.6] },
+    right_flank: { part: 'kidney', side: -1, dir: [0, 0, -1] },
+    chest: { part: 'heart', dir: [0, 0, 1] },
+    pelvis: { part: 'hip_bone', side: -1, dir: [-0.4, 0, 1] },
+    thigh: { part: 'femur', side: -1, dir: [0, 0, 1] },
+  };
+  const impactMarker = new THREE.Group();
+  impactMarker.add(
+    new THREE.Mesh(new THREE.CircleGeometry(0.055, 40), new THREE.MeshBasicMaterial(
+      { color: WRONG, transparent: true, opacity: 0.35, depthTest: false, side: THREE.DoubleSide })),
+    new THREE.Mesh(new THREE.RingGeometry(0.05, 0.058, 40), new THREE.MeshBasicMaterial(
+      { color: WRONG, depthTest: false, side: THREE.DoubleSide })));
+  impactMarker.children.forEach((m) => { m.renderOrder = 12; });
+  impactMarker.visible = false;
+  overlays.impact = impactMarker;
+  scene.add(impactMarker);
+  // Place the marker for `site` in the body on show and turn the camera to it.
+  function showImpact(site) {
+    const { part, side, dir, center } = IMPACTS[site];
+    const at = new THREE.Vector3(), v = new THREE.Vector3();
+    let n = 0;
+    for (const m of meshesOf(part)) {
+      const attr = m.geometry.attributes.position;
+      for (let i = 0; i < attr.count; i++) {
+        v.fromBufferAttribute(attr, i);
+        if (!side || Math.sign(v.x) === side) { at.add(v); n++; }
+      }
+    }
+    at.divideScalar(n);
+    if (center) at.x = 0;
+    const look = new THREE.Vector3(...dir).normalize();
+    const hit = new THREE.Raycaster(at.clone().addScaledVector(look, 2), look.clone().negate())
+      .intersectObject(meshById.skin)[0];
+    impactMarker.position.copy(hit ? hit.point : at).addScaledVector(look, 0.004);
+    impactMarker.lookAt(impactMarker.position.clone().add(look));
+    impactMarker.visible = true;
+    const distance = camera.position.distanceTo(controls.target);
+    controls.target.set(0, at.y, 0);
+    camera.position.copy(controls.target).addScaledVector(look, distance);
+    controls.update();
   }
   function textSprite(text) {
     const canvas = document.createElement('canvas');
@@ -355,19 +411,22 @@
     const clues = shuffled(category().questions.filter((q) => (q.type === 'text'
       ? !q.show || meshesOf(q.show).length
       : answerIds(q).every((id) => meshesOf(id).length && inCategory(id)))));
+    if (category() === FOCUSED) return shuffled([...clues, ...FOCUS.ids()
+      .filter((id) => id.startsWith('name-') && meshesOf(id.slice(5)).length)
+      .map((id) => nameQuestion(id.slice(5)))]);
     if (category().named === false) return clues;
     // Vessels are too thin to spot through the x-rayed body, so their
     // questions show the cardiovascular system alone. Groups are named
     // too, with all their parts highlighted.
     const groups = Object.keys(GROUPS).filter((g) => meshesOf(g).length && inCategory(g));
-    const named = shuffled([...categoryMeshes().map((m) => m.userData.part.id), ...groups].map((id) => ({
-      id: 'name-' + id, type: 'name', answer: id, topic: 'name',
-      ...(structureKind(id) === 'vessel' && { focus: 'cardiovascular' }) })));
+    const named = shuffled([...categoryMeshes().map((m) => m.userData.part.id), ...groups].map(nameQuestion));
     // Alternate the two kinds, so any length is half and half.
     const mixed = [];
     for (let i = 0; i < Math.min(clues.length, named.length); i++) mixed.push(clues[i], named[i]);
     return mixed;
   }
+  const nameQuestion = (id) => ({ id: 'name-' + id, type: 'name', answer: id, topic: 'name',
+    ...(structureKind(id) === 'vessel' && { focus: 'cardiovascular' }) });
   function buildDeck() {
     const pool = questionPool();
     return shuffled(settings.count ? pool.slice(0, settings.count) : pool);
@@ -417,8 +476,10 @@
       meshesOf(shown).forEach((m) => mark(m, HIGHLIGHT));
       xray(true);
     }
+    if (question.impact) showImpact(question.impact);
     q$('topic').textContent = t('quiz.topic.' + question.topic);
     q$('prompt').textContent = questionText(question);
+    showFocus();
     q$('hint').hidden = !question.answers;
     q$('guess-form').hidden = !typing;
     q$('override').hidden = q$('keys').hidden = q$('answer').hidden = true;
@@ -432,6 +493,13 @@
     q$('next').hidden = true;
     if (typing) guessInput.focus();
   }
+  function showFocus() {
+    const on = FOCUS.has(question.id);
+    q$('focus').textContent = t(on ? 'quiz.unfocus' : 'quiz.focus');
+    q$('focus').title = t(on ? 'quiz.unfocusTip' : 'quiz.focusTip');
+    q$('focus').setAttribute('aria-pressed', on);
+  }
+  q$('focus').addEventListener('click', () => { FOCUS.toggle(question.id); showFocus(); });
   // Generated name questions have no prompt of their own; written ones
   // (Entrance Exam) do.
   const questionText = (q) => q.prompt ?? namePrompt(q.answer);
@@ -496,7 +564,9 @@
     if (about) {
       const src = SOURCES[about.source];
       q$('source').textContent = t('quiz.source', { title: src.title });
-      q$('source').href = about.url ?? src.url;
+      // A printed source (the notecards' textbook) has no link.
+      const href = about.url ?? src.url;
+      if (href) q$('source').href = href; else q$('source').removeAttribute('href');
     }
     q$('result').hidden = false;
     q$('reveal').hidden = true;
@@ -525,7 +595,9 @@
     // A written name question explains itself. Otherwise single-answer clues
     // only: a "Select the organs of…" prompt reads oddly here.
     if (question.prompt) { showResult(question); return; }
-    const related = shuffled(category().questions.filter((q) => q.answer === question.answer))[0];
+    // (Focused and Memorize borrow from every category.)
+    const bank = MIXES.includes(category()) ? allQuestions() : category().questions;
+    const related = shuffled(bank.filter((q) => q.answer === question.answer))[0];
     showResult(related ?? null, true);
   }
 
@@ -624,6 +696,7 @@
     clearMarks();
     unhideAll();
     q$('timer').hidden = true;
+    q$('focus').hidden = on && settings.mode !== 'quiz';
     lockBody(on && settings.mode !== 'name');
     q$('reveal').textContent = t('quiz.reveal');
     guessInput.placeholder = t('quiz.guessPlaceholder');
@@ -654,7 +727,7 @@
     label.append(input, span);
     return label;
   };
-  document.getElementById('start-categories').append(...CATEGORIES.map((c) =>
+  document.getElementById('start-categories').append(...[...CATEGORIES, ...MIXES].map((c) =>
     choice('category', c.id, t('category.' + c.id), c.id === settings.category, t('category.' + c.id + '.tip'))));
   // Categories with `groups` (Anatomy) ask which one, and offer name all /
   // find all. Their quiz is always GROUP_COUNT questions; only the other
@@ -1032,7 +1105,7 @@
   window.ANATOMY_DEBUG = {
     THREE, renderer, camera, controls, nameKey, GRADE, structureKind, namePromptKey, MANY, settings,
     meshes: () => meshes, allMeshes, meshById: () => meshById, meshesOf, GROUPS,
-    showBody, explore, question: () => question,
+    showBody, explore, question: () => question, IMPACTS, showImpact,
     select: (id) => setSelection(meshesOf(id)),
     solo: (systems) => {
       unhideAll();

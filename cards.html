@@ -14,11 +14,18 @@
   <form class="modal-card" id="start-form">
     <p class="modal-intro" data-t="cards.intro"></p>
     <fieldset>
+      <legend data-t="cards.which"></legend>
+      <div class="choices" id="start-which"></div>
+    </fieldset>
+    <fieldset>
       <legend data-t="start.count"></legend>
       <div class="choices" id="start-counts"></div>
     </fieldset>
     <div class="modal-actions">
-      <a class="cards-viewer" href="index.html?viewer" data-t="cards.viewer"></a>
+      <span class="start-links">
+        <a class="cards-viewer" href="test.html" data-t="tests.link"></a>
+        <a class="cards-viewer" href="index.html?viewer" data-t="cards.viewer"></a>
+      </span>
       <button type="submit" class="primary" id="start-go" data-t="start.go"></button>
     </div>
   </form>
@@ -42,6 +49,7 @@
     </div>
     <div class="quiz-actions">
       <button type="button" id="quiz-quit" class="quiz-quit" data-t="quiz.quit"></button>
+      <button type="button" id="quiz-focus" class="quiz-focus" aria-pressed="false"></button>
       <button type="button" id="quiz-override" data-t="quiz.override"
               data-t-title="quiz.overrideTip" hidden></button>
       <button type="button" id="quiz-reveal" data-t="quiz.reveal"></button>
@@ -62,6 +70,7 @@
 <script src="i18n/en.js"></script>
 <script src="i18n/questions.en.js"></script>
 <script src="js/grade.js"></script>
+<script src="js/focus.js"></script>
 <script src="js/cards.js"></script>
 </body>
 </html>

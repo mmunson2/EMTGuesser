@@ -71,6 +71,7 @@ CHECKS = r"""(OVERLAYS) => {
       for (const s of [].concat(q.focus ?? []))
         if (!systems.has(s)) errors.push(`${where}: focus "${s}" is not a system`);
       if (q.overlay && !OVERLAYS.includes(q.overlay)) errors.push(`${where}: unknown overlay "${q.overlay}"`);
+      if (q.impact && !D.IMPACTS[q.impact]) errors.push(`${where}: unknown impact site "${q.impact}"`);
       if (!SOURCES[q.source]) errors.push(`${where}: unknown source "${q.source}"`);
       if (!I18N['quiz.topic.' + q.topic]) errors.push(`${where}: no quiz.topic.${q.topic} in en.js`);
       if (!q.prompt || (!q.explain && q.type !== 'text')) errors.push(`${where}: missing prompt or explain`);
@@ -128,7 +129,8 @@ CHECKS = r"""(OVERLAYS) => {
   info.push(`${noAlias.length} parts without aliases: ${noAlias.join(', ')}`);
   const oneBody = targets.filter((id) => !bodiesOf(id).includes('both') && bodiesOf(id).length === 1);
   info.push(`one body only: ${oneBody.map((id) => id + ' (' + bodiesOf(id)[0] + ')').join(', ')}`);
-  const counts = CATEGORIES.map((c) => `${c.id} ${c.questions.length}`).join(', ');
+  const counts = CATEGORIES.map((c) => `${c.id} ${c.questions.length}`).join(', ')
+    + `; rote ${CATEGORIES.flatMap((c) => c.questions).filter((q) => q.rote).length}`;
   const summary = `${targets.length} target parts, ${parts.length} meshes; clues: ${counts}`;
   return { errors, warnings, info, summary };
 }"""
@@ -136,8 +138,8 @@ CHECKS = r"""(OVERLAYS) => {
 
 def static_keys():
     """i18n keys named literally in the pages and their scripts."""
-    html = INDEX_HTML.read_text() + (ROOT / "cards.html").read_text()
-    js = (ROOT / "js" / "viewer.js").read_text() + (ROOT / "js" / "cards.js").read_text()
+    html = "".join((ROOT / name).read_text() for name in ("index.html", "cards.html", "test.html"))
+    js = "".join((ROOT / "js" / name).read_text() for name in ("viewer.js", "cards.js", "test.js"))
     keys = set(re.findall(r'data-t(?:-[a-z-]+)?="([^"]+)"', html))
     keys |= set(re.findall(r"\bt\('([^'{}+]+)'[,)]", js))
     return keys
@@ -173,6 +175,7 @@ def play(page):
                     page.click("#quiz-next")
                 page.click("#quiz-quit")
                 page.click("#new-quiz")
+    problems += play_focused(page)
     problems += play_text(page)
     for mode in ("name", "find"):
         choose(page, "category", "anatomy")
@@ -187,6 +190,39 @@ def play(page):
             problems.append(f"{mode} all: typing femur gave {verdict!r}")
         page.click("#quiz-reveal")
         page.click("#done-again")
+    return problems
+
+
+def play_focused(page):
+    """Focus one question, then the Focused category must ask just it;
+    Memorize must ask a `rote` question."""
+    problems = []
+    page.evaluate("localStorage.removeItem('anatomyguesser.focused')")
+    choose(page, "category", "emt")
+    page.click("#start-go")
+    prompt = page.inner_text("#quiz-prompt")
+    page.click("#quiz-focus")
+    if page.get_attribute("#quiz-focus", "aria-pressed") != "true":
+        problems.append("focus: button didn't toggle on")
+    page.click("#quiz-quit")
+    page.click("#new-quiz")
+    choose(page, "category", "focused")
+    page.click("#start-go")
+    if page.inner_text("#quiz-prompt") != prompt or page.text_content("#quiz-progress") != "Question 1 of 1":
+        problems.append(f"focus: Focused asked {page.inner_text('#quiz-prompt')!r}, not {prompt!r}")
+    page.click("#quiz-focus")
+    page.click("#quiz-quit")
+    page.click("#new-quiz")
+    if not page.is_disabled("#start-go"):
+        problems.append("focus: Focused can start with nothing focused")
+    # Memorize asks only questions marked `rote`.
+    choose(page, "category", "rote")
+    page.click("#start-go")
+    if not page.evaluate("ANATOMY_DEBUG.question().rote"):
+        problems.append(f"rote: Memorize asked {page.evaluate('ANATOMY_DEBUG.question().id')}")
+    page.click("#quiz-quit")
+    page.click("#new-quiz")
+    choose(page, "category", "emt")
     return problems
 
 
@@ -265,6 +301,71 @@ def play_cards(browser):
         page.click("#quiz-next")
     if "1 of 10" not in page.inner_text("#done-score"):
         problems.append(f"cards: done screen says {page.inner_text('#done-score')!r}")
+    # Memorize: only `rote` questions; Focused is off with nothing focused.
+    page.click("#done-again")
+    if not page.is_disabled('input[name=which][value="focused"]'):
+        problems.append("cards: Focused can be picked with nothing focused")
+    page.click('input[name=which][value="rote"] + span')
+    page.click("#start-go")
+    if not page.evaluate("CARDS_DEBUG.question().rote"):
+        problems.append(f"cards: Memorize asked {page.evaluate('CARDS_DEBUG.question().id')}, not a rote one")
+    context.close()
+    return problems
+
+
+TEST_CHECKS = r"""() => {
+  const errors = [], seen = new Map();
+  for (const test of PRACTICE_TESTS) {
+    test.items.forEach((item, i) => {
+      const where = `tests/${test.id} #${i + 1}`;
+      if (!TEST_DEBUG.bank[item.from]) errors.push(`${where}: no Entrance Exam question "${item.from}"`);
+      if (seen.has(item.from)) errors.push(`${where}: "${item.from}" is also tested in ${seen.get(item.from)}`);
+      seen.set(item.from, where);
+      const close = item.close ?? [], wrong = item.wrong ?? [];
+      const choices = [item.correct, ...close, ...wrong];
+      if (!item.prompt || choices.some((c) => typeof c !== 'string' || !c.trim()))
+        errors.push(`${where}: needs a prompt and non-empty choices`);
+      if (close.length < 1 || close.length > 2 || wrong.length < 1 || wrong.length > 2 || choices.length !== 4)
+        errors.push(`${where}: needs 1 correct, 1-2 close and 1-2 wrong choices, 4 in all`);
+      if (new Set(choices).size !== choices.length) errors.push(`${where}: repeated choice`);
+    });
+  }
+  return errors;
+}"""
+
+
+def play_tests(browser):
+    """test.html on a phone: every item well formed and its `from` question
+    real and tested once; a test answered right scores 100%, and a retake
+    left blank scores 0 and says so."""
+    problems = []
+    context = browser.new_context(**PHONE)
+    page = context.new_page()
+    page.on("pageerror", lambda e: problems.append(f"tests: page error: {e}"))
+    page.goto((ROOT / "test.html").as_uri())
+    page.wait_for_function("window.TEST_DEBUG")
+    problems += page.evaluate(TEST_CHECKS)
+    page.evaluate("localStorage.removeItem('anatomyguesser.tests')")
+    page.click("#start-go")
+    picks = page.evaluate("TEST_DEBUG.sitting().map((s) => s.choices.indexOf(s.item.correct))")
+    for i, j in enumerate(picks):
+        page.click(f'input[name=q{i}][value="{j}"] + span')
+    if page.inner_text("#test-submit") != "Submit test":
+        problems.append(f"tests: submit button says {page.inner_text('#test-submit')!r} with all answered")
+    page.click("#test-submit")
+    if "(100%)" not in page.inner_text("#test-score"):
+        problems.append(f"tests: all right scored {page.inner_text('#test-score')!r}")
+    if page.locator(".test-option.correct").count() != len(picks) or page.locator(".test-option.picked").count():
+        problems.append("tests: marking doesn't show each right answer")
+    if page.evaluate("document.documentElement.scrollWidth > innerWidth"):
+        problems.append("tests: the page scrolls sideways on a phone")
+    page.click("#test-retake")
+    page.click("#test-submit")
+    if "(0%)" not in page.inner_text("#test-score") or page.locator(".test-blank").count() != len(picks):
+        problems.append(f"tests: blank retake scored {page.inner_text('#test-score')!r}")
+    page.click("#test-quit")
+    if "last score 0%" not in page.inner_text("#start-tests"):
+        problems.append("tests: start screen doesn't show the last score")
     context.close()
     return problems
 
@@ -275,7 +376,7 @@ def main(gaps):
         page.wait_for_timeout(500)
         result = page.evaluate(CHECKS, OVERLAYS)
         en = page.evaluate("Object.keys(I18N)")
-        problems = play(page) + play_cards(page.context.browser)
+        problems = play(page) + play_cards(page.context.browser) + play_tests(page.context.browser)
         errors = page.errors + result["errors"] + problems
     errors += [f"no {key} in en.js (used in index.html or viewer.js)"
                for key in sorted(static_keys() - set(en))]

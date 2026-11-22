@@ -26,18 +26,45 @@
     return a;
   }
 
-  $('start-counts').append(...COUNTS.filter((n) => n < POOL.length).map((n) => {
+  // Which questions: all of them, the ones to learn by heart (`rote`), or
+  // those added with the focus button (js/focus.js), which is off while
+  // none of the pool is focused.
+  const WHICH = {
+    all: () => POOL,
+    rote: () => POOL.filter((q) => q.rote),
+    focused: () => POOL.filter((q) => FOCUS.has(q.id)),
+  };
+  const choice = (name, value, text, checked, disabled = false, tip = '') => {
     const label = document.createElement('label');
     label.className = 'choice';
-    const input = Object.assign(document.createElement('input'),
-      { type: 'radio', name: 'count', value: n, checked: n === COUNTS[0] });
+    label.title = tip;
+    const input = Object.assign(document.createElement('input'), { type: 'radio', name, value, checked, disabled });
     const span = document.createElement('span');
-    span.textContent = n ? String(n) : t('start.countAll', { n: POOL.length });
+    span.textContent = text;
     label.append(input, span);
     return label;
-  }));
+  };
+  let which = 'all';
+  const pool = () => WHICH[which]();
+  function renderStart() {
+    if (!pool().length) which = 'all';
+    $('start-which').replaceChildren(...Object.entries(WHICH).map(([id, of]) => choice('which', id,
+      t('cards.which.' + id, { n: of().length }), id === which, !of().length,
+      id === 'all' ? '' : t('cards.which.' + id + '.tip'))));
+    const available = pool().length;
+    const chosen = Number(startForm.elements.count?.value ?? COUNTS[0]);
+    const counts = COUNTS.filter((n) => n < available);
+    const pick = counts.includes(chosen) ? chosen : 0;
+    $('start-counts').replaceChildren(...counts.map((n) =>
+      choice('count', n, n ? String(n) : t('start.countAll', { n: available }), n === pick)));
+  }
+  renderStart();
+  startForm.addEventListener('change', (e) => {
+    if (e.target.name === 'which') { which = e.target.value; renderStart(); }
+  });
 
   function show(screen) {
+    if (screen === 'start') renderStart();
     startForm.hidden = screen !== 'start';
     quizEl.hidden = screen !== 'quiz';
     doneEl.hidden = screen !== 'done';
@@ -45,7 +72,7 @@
   startForm.addEventListener('submit', (e) => {
     e.preventDefault();
     const count = Number(startForm.elements.count.value);
-    deck = shuffled(POOL).slice(0, count || POOL.length);
+    deck = shuffled(pool()).slice(0, count || pool().length);
     history = [];
     asked = 0;
     show('quiz');
@@ -59,6 +86,7 @@
     q$('progress').textContent = t('quiz.progress', { n: asked, total: asked + deck.length });
     q$('topic').textContent = t('quiz.topic.' + question.topic);
     q$('prompt').textContent = question.prompt;
+    showFocus();
     q$('result').hidden = q$('override').hidden = true;
     guessInput.value = '';
     guessInput.disabled = false;
@@ -94,7 +122,9 @@
     q$('explain').hidden = !question.explain;
     const src = SOURCES[question.source];
     q$('source').textContent = t('quiz.source', { title: src.title });
-    q$('source').href = question.url ?? src.url;
+    // A printed source (the notecards' textbook) has no link.
+    const href = question.url ?? src.url;
+    if (href) q$('source').href = href; else q$('source').removeAttribute('href');
     q$('override').hidden = !result || right;
     q$('result').hidden = false;
     q$('reveal').hidden = submitBtn.hidden = true;
@@ -118,6 +148,13 @@
     q$('override').hidden = true;
     q$('next').focus();
   });
+  function showFocus() {
+    const on = FOCUS.has(question.id);
+    q$('focus').textContent = t(on ? 'quiz.unfocus' : 'quiz.focus');
+    q$('focus').title = t(on ? 'quiz.unfocusTip' : 'quiz.focusTip');
+    q$('focus').setAttribute('aria-pressed', on);
+  }
+  q$('focus').addEventListener('click', () => { FOCUS.toggle(question.id); showFocus(); });
   q$('next').addEventListener('click', () => (deck.length ? nextQuestion() : finishQuiz()));
   q$('quit').addEventListener('click', () => show('start'));
   $('done-again').addEventListener('click', () => show('start'));

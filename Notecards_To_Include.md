@@ -1,37 +1,28 @@
-Vitals of a newborn (first 30 minutes) - 100 - 160 BPM, 40-60 breaths/minute then slows to 120 BPM and 30-40 breaths/minute
+Hypothermia - body temperature less than 95 degrees. This is significant because at/below this temperature the body doesn’t generate enough heat to restore normal body/organ functions
+- Mild: 93.2 to 96.8
+- Moderate: 86.0 to 93.1
+- Severe: Below 86
 
-Vitals in first year of life - 80 to 140 BPM, 20-30 breaths/minute by year 1
+Shivering stops - below 86 to 89.6
 
-Respiratory anatomy differences for infants: 
-- Structures are smaller and more easily blocked. 
-- They breathe mostly through their nose, so nasal passages must be kept clear
-- They depend on the diaphragm for breathing
+Passive rewarming - place patient in a warm environment. Appropriate for all hypothermia patients
 
-Main cause of cardiac arrest in infants: Uncorrected respiratory problem
+Active rewarming - Adding heat directly to the patient’s body. Used if the patient is alert and responding properly. 
 
-Temperature regulation in infants: Not very good. Skin is thin with few fat deposits for insulation. Inability to shiver, immature sweating mechanism. Infants are at risk of hypothermia or hyperthermia
+Delayed drowning - Happens when someone initially appears to have survived an immersion or submersion episode, but later dies from respiratory failure or infection
 
-Cognitive changes in infants
-- By 6 months: Should make eye contact, babbling
-- 6-12 months, should start looking for something not in sight
-- Around 12 months: First understandable words
+Immersion - covering the face and airway with water/fluid
 
-Three types of baby cries
-- Basic
-- Angry
-- Pain
+Submersion - entire body including airway is under the water/fluid
 
-Toddler Vitals: 80 to 130 BPM, 20-30 breaths/minute
+Any breathless, pulseless patient who has been submerged in water should be resuscitated
 
-Preschooler Vitals: 80 to 120 BPM, 20-30 breaths/minute
-
-School-age vitals: 70 to 110 BPM, 20-30 breaths/minute, 80-120 mm Hg systolic BP
-
-Adolescent vitals: 55 to 105 BPM, 12-20 breaths/minute, 100-120 mm Hg systolic BP
-
-Menarche: Onset of menstruation during puberty
-
-Young adult vitals: 70 BPM on average, 16-20 breaths/minute 120/80 mm Hg average
+Cardiogenic shock - heart muscle fails to pump blood effectively to the body. 
 
 
-Middle adult vitals: 70 BPM on average, 16-20 breaths/minute, 120/80 mm Hg average
+Additional examples to generate:
+
+Scenario based questions
+Question about burns, rule of nines
+Question about different parts of the spine, number of vertebrae
+Directional terminology - distal/etc/etc
