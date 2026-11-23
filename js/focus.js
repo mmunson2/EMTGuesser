@@ -2,9 +2,10 @@
 // kept in localStorage so the viewer and the notecards share one list.
 // Generated "name it" questions are kept as `name-<part id>`.
 window.FOCUS = (() => {
-  const KEY = 'anatomyguesser.focused';
+  // A list saved before the split from AnatomyGuesser is read from its key.
+  const KEY = 'emtguesser.focused', OLD_KEY = 'anatomyguesser.focused';
   function load() {
-    try { return new Set(JSON.parse(localStorage.getItem(KEY)) ?? []); } catch { return new Set(); }
+    try { return new Set(JSON.parse(localStorage.getItem(KEY) ?? localStorage.getItem(OLD_KEY)) ?? []); } catch { return new Set(); }
   }
   return {
     has: (id) => load().has(id),

@@ -33,10 +33,6 @@ footer { padding: .3rem 1rem; font-size: 11px; color: #6b7079;
 .quiz-prompt { font-size: 1.05rem; margin: .4rem 0 .6rem; }
 .quiz-head { align-items: center; gap: .5rem; }
 .quiz-progress { margin-left: auto; }
-.quiz-timer { font-variant-numeric: tabular-nums; color: #e8e6e1; font-size: 13px; }
-.quiz-timer.low { color: #ff6b6b; }
-.quiz-guess input.wrong { border-color: #ff6b6b; animation: shake .3s; }
-@keyframes shake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
 .quiz-guess input { width: 100%; font: inherit; color: inherit; background: #101215;
   border: 1px solid #3a3e46; border-radius: 4px; padding: .4rem .6rem; margin-bottom: .2rem; }
 .quiz-guess input:focus { outline: none; border-color: #36c2ff; }

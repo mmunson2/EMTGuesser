@@ -59,7 +59,7 @@ def text_of(url):
 
 
 def fetch(url):
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (AnatomyGuesser fact check)"})
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (EMTGuesser fact check)"})
     with urllib.request.urlopen(req, timeout=30) as r:
         return r.read().decode(r.headers.get_content_charset() or "utf-8", "replace")
 

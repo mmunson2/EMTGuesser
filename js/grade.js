@@ -33,11 +33,16 @@ window.GRADE = (function () {
     }
     return prev[b.length];
   }
+  // Terms a typo apart that mean opposites: "abduction" is never a typo of
+  // "adduction".
+  const OPPOSITES = ['abduct', 'adduct'];
+  const family = (w) => OPPOSITES.find((o) => w.startsWith(o));
   // One typo from 6 letters, two from 12; short words and numbers exactly.
   // (So "voluntary" is not "involuntary", nor "ileum" "ilium".)
   function same(word, key) {
     if (word === key) return true;
     if (/\d/.test(key)) return false;
+    if (family(word) && family(key) && family(word) !== family(key)) return false;
     const allowed = key.length >= 12 ? 2 : key.length >= 6 ? 1 : 0;
     return allowed > 0 && distance(word, key) <= allowed;
   }

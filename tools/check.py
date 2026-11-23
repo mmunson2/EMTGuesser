@@ -2,7 +2,7 @@
 real page (headless Chrome).
 
     make check                # errors and warnings; exits 1 on any error
-    make check ARGS=--gaps    # also list parts without a clue or aliases
+    make check ARGS=--gaps    # also list parts without aliases
 
 Errors: page errors on load; a question whose answer, `also`, `show` or
 `focus` names no part or system; a text question whose own answer fails
@@ -10,8 +10,7 @@ its keys, or whose `tests` don't pass or fail as listed; or whose `source` or `t
 duplicate question ids; a target part with no `part.<id>` name; an i18n key
 the page uses but en.js lacks; two parts sharing a typed name or alias (the
 typed answer would be ambiguous).
-Warnings: anatomy clues about a part already clued, or about a part no
-group asks for; i18n part/alias keys for parts that don't exist.
+Warnings: i18n part/alias keys for parts that don't exist.
 """
 
 import re
@@ -52,9 +51,8 @@ CHECKS = r"""(OVERLAYS) => {
   }
 
   // Questions.
-  const seen = new Map(), clued = new Map();
+  const seen = new Map();
   for (const cat of CATEGORIES) {
-    const kinds = cat.groups ? new Set(cat.groups.flatMap((g) => g.kinds)) : null;
     for (const q of cat.questions) {
       const where = `${cat.id}/${q.id}`;
       if (seen.has(q.id)) errors.push(`${where}: id also used in ${seen.get(q.id)}`);
@@ -66,7 +64,6 @@ CHECKS = r"""(OVERLAYS) => {
         for (const id of [...answers, ...(q.also ?? [])])
           if (!exists(id)) errors.push(`${where}: no target part "${id}"`);
       }
-      const answers = q.type === 'text' ? [] : q.answers ?? [q.answer];
       if (q.answer && q.answers) errors.push(`${where}: has both answer and answers`);
       for (const s of [].concat(q.focus ?? []))
         if (!systems.has(s)) errors.push(`${where}: focus "${s}" is not a system`);
@@ -77,15 +74,6 @@ CHECKS = r"""(OVERLAYS) => {
       if (!q.prompt || (!q.explain && q.type !== 'text')) errors.push(`${where}: missing prompt or explain`);
       if (q.type && !['text', 'name'].includes(q.type)) errors.push(`${where}: unknown type "${q.type}"`);
       if (q.url && !/^https:\/\//.test(q.url)) warnings.push(`${where}: url isn't https: ${q.url}`);
-      if (kinds) {
-        for (const id of answers)
-          if (exists(id) && !kinds.has(D.structureKind(id)))
-            warnings.push(`${where}: "${id}" is a ${D.structureKind(id)}, which no ${cat.id} group asks for`);
-        if (q.answer) {
-          if (clued.has(q.answer)) warnings.push(`${where}: "${q.answer}" already has clue ${clued.get(q.answer)}`);
-          clued.set(q.answer, q.id);
-        }
-      }
     }
   }
 
@@ -109,22 +97,13 @@ CHECKS = r"""(OVERLAYS) => {
   // Keys the page builds from data.
   const need = [
     ...[...systems].filter((s) => s !== 'integumentary').map((s) => 'system.' + s),
-    ...CATEGORIES.flatMap((c) => ['category.' + c.id, 'category.' + c.id + '.tip',
-      ...(c.groups ?? []).flatMap((g) => ['group.' + g.id, 'group.' + g.id + '.tip', 'group.' + g.id + '.items'])]),
+    ...CATEGORIES.flatMap((c) => ['category.' + c.id, 'category.' + c.id + '.tip']),
     ...named.map(D.namePromptKey),
   ];
   for (const key of new Set(need)) if (!(key in I18N)) errors.push(`no ${key} in en.js`);
   for (const id of D.MANY) if (!exists(id)) warnings.push(`MANY in viewer.js names no part "${id}"`);
 
   // Coverage, for --gaps.
-  for (const cat of CATEGORIES.filter((c) => c.groups)) {
-    for (const g of cat.groups) {
-      const ids = named.filter((id) => g.kinds.includes(D.structureKind(id)));
-      const bare = ids.filter((id) => !clued.has(id));
-      info.push(`${cat.id}/${g.id}: ${ids.length} parts, ${ids.length - bare.length} with a clue`
-        + (bare.length ? `; none for: ${bare.join(', ')}` : ''));
-    }
-  }
   const noAlias = named.filter((id) => !I18N['alias.' + id]);
   info.push(`${noAlias.length} parts without aliases: ${noAlias.join(', ')}`);
   const oneBody = targets.filter((id) => !bodiesOf(id).includes('both') && bodiesOf(id).length === 1);
@@ -150,53 +129,41 @@ def choose(page, name, value):
 
 
 def play(page):
-    """Smoke test through the UI: a few quiz questions in every category,
-    group and body, then a name all and a find all run. Page errors land
-    in page.errors; returns problems the UI shows."""
+    """Smoke test through the UI: a few quiz questions in every category
+    and body. Page errors land in page.errors; returns problems the UI
+    shows."""
     problems = []
     # Stop drawing: Playwright waits for animation frames before each click,
     # and every frame is a slow software render.
     page.evaluate("ANATOMY_DEBUG.renderer.setAnimationLoop(null)")
-    cats = page.evaluate("CATEGORIES.map((c) => [c.id, (c.groups ?? []).map((g) => g.id)])")
+    cats = page.evaluate("CATEGORIES.map((c) => c.id)")
     for body in ("male", "female"):
-        for cat, groups in cats:
-            for group in groups or [None]:
-                choose(page, "body", body)
-                choose(page, "category", cat)
-                if group:
-                    choose(page, "group", group)
-                    choose(page, "mode", "quiz")
-                page.click("#start-go")
-                for _ in range(2 if cat != "entrance" else 6):
-                    prompt = page.inner_text("#quiz-prompt")
-                    page.click("#quiz-reveal")
-                    if not prompt or not page.inner_text("#quiz-verdict"):
-                        problems.append(f"{body}/{cat}/{group}: empty prompt or verdict")
-                    page.click("#quiz-next")
-                page.click("#quiz-quit")
-                page.click("#new-quiz")
+        for cat in cats:
+            choose(page, "body", body)
+            choose(page, "category", cat)
+            page.click("#start-go")
+            for _ in range(2 if cat != "entrance" else 6):
+                prompt = page.inner_text("#quiz-prompt")
+                page.click("#quiz-reveal")
+                if not prompt or not page.inner_text("#quiz-verdict"):
+                    problems.append(f"{body}/{cat}: empty prompt or verdict")
+                page.click("#quiz-next")
+            page.click("#quiz-quit")
+            page.click("#new-quiz")
     problems += play_focused(page)
     problems += play_text(page)
-    for mode in ("name", "find"):
-        choose(page, "category", "anatomy")
-        choose(page, "group", "bones")
-        choose(page, "mode", mode)
-        page.click("#start-go")
-        page.fill("#quiz-guess", "femur")
-        page.press("#quiz-guess", "Enter")
-        verdict = page.inner_text("#quiz-verdict")
-        want = "✓" if mode == "name" else "Click"
-        if want not in verdict:
-            problems.append(f"{mode} all: typing femur gave {verdict!r}")
-        page.click("#quiz-reveal")
-        page.click("#done-again")
     return problems
 
 
 def play_focused(page):
     """Focus one question, then the Focused category must ask just it;
-    Memorize must ask a `rote` question."""
+    Memorize must ask a `rote` question. A list saved under AnatomyGuesser's
+    old key must still be read."""
     problems = []
+    page.evaluate("localStorage.removeItem('emtguesser.focused');"
+                  "localStorage.setItem('anatomyguesser.focused', '[\"old\"]')")
+    if not page.evaluate("FOCUS.has('old')"):
+        problems.append("focus: the old anatomyguesser.focused list isn't read")
     page.evaluate("localStorage.removeItem('anatomyguesser.focused')")
     choose(page, "category", "emt")
     page.click("#start-go")
@@ -345,7 +312,7 @@ def play_tests(browser):
     page.goto((ROOT / "test.html").as_uri())
     page.wait_for_function("window.TEST_DEBUG")
     problems += page.evaluate(TEST_CHECKS)
-    page.evaluate("localStorage.removeItem('anatomyguesser.tests')")
+    page.evaluate("localStorage.removeItem('emtguesser.tests'); localStorage.removeItem('anatomyguesser.tests')")
     page.click("#start-go")
     picks = page.evaluate("TEST_DEBUG.sitting().map((s) => s.choices.indexOf(s.item.correct))")
     for i, j in enumerate(picks):

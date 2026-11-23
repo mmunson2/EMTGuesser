@@ -1,5 +1,5 @@
-// The whole app: the 3D body (data/bodydata.js), hiding, the quiz, the
-// timed name all / find all runs and the start and done screens.
+// The whole app: the 3D body (data/bodydata.js), hiding, the quiz and the
+// start and done screens.
 (function () {
   // t('quiz.wrong', { part: 'Liver' }) fills {part} placeholders.
   const t = (key, vars = {}) => (I18N[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '');
@@ -76,8 +76,7 @@
   let meshes = [], meshById = {};
   // Organs made of several parts (GROUPS in build/parts_table.py): the
   // cerebrum is its lobes, the heart its chambers and valves. A group id
-  // works wherever a part id does in a question; name all / find all ask
-  // for the parts.
+  // works wherever a part id does in a question.
   const GROUPS = BODY_DATA.groups;
   const groupOf = Object.fromEntries(Object.entries(GROUPS).flatMap(([g, ids]) => ids.map((id) => [id, g])));
   // A part's mesh, or a group's, in the body on show.
@@ -234,8 +233,6 @@
     if (e.button === 2) {
       const mesh = meshAt(e, (p) => p.system !== 'integumentary');
       if (mesh) hide([mesh]);
-    } else if (e.button === 0 && run) {
-      pickInRun(meshAt(e, (p) => run.ids.includes(p.id)));
     } else if (e.button === 0) {
       const mesh = meshAt(e, (p) => p.kind === 'target');
       // Once an answer is in, the marks stay put until Next; and a name
@@ -252,9 +249,7 @@
   const q$ = (id) => document.getElementById('quiz-' + id);
   let quizOn = false, deck = [], question = null, answered = false, asked = 0;
   // Chosen on the start screen: category id and number of questions (0 = all).
-  // mode: 'quiz', or the timed 'name' (name all) and 'find' (find all).
-  // group: which of the category's `groups` (bones, muscles, organs), if it has them.
-  const settings = { category: CATEGORIES[0].id, count: 10, body: 'male', mode: 'quiz', group: null };
+  const settings = { category: CATEGORIES[0].id, count: 10, body: 'male' };
   // Two categories drawn from all the others: Focused asks the questions
   // the player added with the focus button (js/focus.js), Memorize those
   // marked `rote` (acronyms, numbers, lists to learn by heart).
@@ -264,7 +259,6 @@
   const ROTE = { id: 'rote', named: false, questions: allQuestions().filter((q) => q.rote) };
   const MIXES = [ROTE, FOCUSED];
   const category = () => [...CATEGORIES, ...MIXES].find((c) => c.id === settings.category);
-  const group = () => category().groups?.find((g) => g.id === settings.group);
   // One entry per answered question, for the overview at the end.
   let history = [], marked = [];
 
@@ -410,7 +404,7 @@
   function questionPool() {
     const clues = shuffled(category().questions.filter((q) => (q.type === 'text'
       ? !q.show || meshesOf(q.show).length
-      : answerIds(q).every((id) => meshesOf(id).length && inCategory(id)))));
+      : answerIds(q).every((id) => meshesOf(id).length))));
     if (category() === FOCUSED) return shuffled([...clues, ...FOCUS.ids()
       .filter((id) => id.startsWith('name-') && meshesOf(id.slice(5)).length)
       .map((id) => nameQuestion(id.slice(5)))]);
@@ -418,8 +412,9 @@
     // Vessels are too thin to spot through the x-rayed body, so their
     // questions show the cardiovascular system alone. Groups are named
     // too, with all their parts highlighted.
-    const groups = Object.keys(GROUPS).filter((g) => meshesOf(g).length && inCategory(g));
-    const named = shuffled([...categoryMeshes().map((m) => m.userData.part.id), ...groups].map(nameQuestion));
+    const groups = Object.keys(GROUPS).filter((g) => meshesOf(g).length);
+    const targets = meshes.filter((m) => m.userData.part.kind === 'target').map((m) => m.userData.part.id);
+    const named = shuffled([...targets, ...groups].map(nameQuestion));
     // Alternate the two kinds, so any length is half and half.
     const mixed = [];
     for (let i = 0; i < Math.min(clues.length, named.length); i++) mixed.push(clues[i], named[i]);
@@ -449,10 +444,6 @@
     'tarsals', 'metatarsals', 'toe_phalanges', 'rhomboids', 'forearm_flexors', 'forearm_extensors',
     'erector_spinae', 'iliopsoas', 'adductors', 'fibularis', 'ovary', 'fallopian_tube', 'breast',
     'pulmonary_trunk', 'palmar_arches', 'bronchi', 'salivary_glands', 'parathyroid_glands']);
-  // The target parts a category asks about: all of them, or those of the chosen group's `kinds`.
-  const inCategory = (pid) => !group() || group().kinds.includes(structureKind(pid));
-  const categoryMeshes = () =>
-    meshes.filter((m) => m.userData.part.kind === 'target' && inCategory(m.userData.part.id));
   // A group's parts are asked as "Name the selected part of the heart".
   const namePromptKey = (pid) => groupOf[pid] ? 'quiz.namePrompt.in.' + groupOf[pid]
     : 'quiz.namePrompt.' + structureKind(pid) + (MANY.has(pid) ? '.many' : '');
@@ -675,7 +666,6 @@
   }
 
   function submit() {
-    if (run) { runGuess(true); return; }
     if (!quizOn || answered) return;
     if (question.type === 'name' || question.type === 'text') {
       if (guessInput.value.trim()) (question.type === 'name' ? finishName : finishText)(guessInput.value);
@@ -688,21 +678,14 @@
   }
 
   function setQuiz(on) {
-    stopRun();
     quizOn = on;
     quizEl.hidden = !on;
     newQuizBtn.hidden = on;
     select(null);
     clearMarks();
     unhideAll();
-    q$('timer').hidden = true;
-    q$('focus').hidden = on && settings.mode !== 'quiz';
-    lockBody(on && settings.mode !== 'name');
-    q$('reveal').textContent = t('quiz.reveal');
-    guessInput.placeholder = t('quiz.guessPlaceholder');
-    if (on && settings.mode !== 'quiz') {
-      startRun();
-    } else if (on) {
+    lockBody(on);
+    if (on) {
       history = [];
       deck = buildDeck();
       asked = 0;
@@ -710,13 +693,13 @@
     }
   }
 
-  // Start screen: pick a category, mode and length. Explore
+  // Start screen: pick a category and length. Explore
   // closes it with the quiz off; "New quiz" brings it back.
   const startEl = document.getElementById('start');
   const startForm = document.getElementById('start-form');
   const doneEl = document.getElementById('done');
   const newQuizBtn = document.getElementById('new-quiz');
-  const COUNTS = [5, 10, 20, 0], GROUP_COUNT = 10;
+  const COUNTS = [5, 10, 20, 0];
   const choice = (name, value, text, checked, tip) => {
     const label = document.createElement('label');
     label.className = 'choice';
@@ -729,23 +712,6 @@
   };
   document.getElementById('start-categories').append(...[...CATEGORIES, ...MIXES].map((c) =>
     choice('category', c.id, t('category.' + c.id), c.id === settings.category, t('category.' + c.id + '.tip'))));
-  // Categories with `groups` (Anatomy) ask which one, and offer name all /
-  // find all. Their quiz is always GROUP_COUNT questions; only the other
-  // categories ask how many.
-  const MODES = ['quiz', 'name', 'find'];
-  function renderModes() {
-    const groups = category().groups;
-    if (groups && !group()) settings.group = groups[0].id;
-    document.getElementById('start-group-set').hidden = !groups;
-    document.getElementById('start-groups').replaceChildren(...(groups ?? []).map((g) =>
-      choice('group', g.id, t('group.' + g.id), g.id === settings.group, t('group.' + g.id + '.tip'))));
-    const timed = !!groups;
-    if (!timed) settings.mode = 'quiz';
-    document.getElementById('start-mode-set').hidden = !timed;
-    document.getElementById('start-modes').replaceChildren(...MODES.map((m) =>
-      choice('mode', m, t('start.mode.' + m), m === settings.mode, t('start.mode.' + m + '.tip'))));
-    document.getElementById('start-count-set').hidden = timed;
-  }
   // Count options depend on how many questions the category has.
   function renderCounts() {
     const available = questionPool().length;
@@ -761,9 +727,8 @@
     document.getElementById('start-go').disabled = !available;
   }
   // Male/female toggle, bottom right of the stage. It stays usable over the
-  // start screen (the body switches behind it) and in name all, which asks
-  // for both bodies' parts, but not in the quiz or find all, where the
-  // questions and the parts in play were drawn from the current body.
+  // start screen (the body switches behind it) but not in the quiz, whose
+  // questions were drawn from the current body.
   const bodyToggle = document.getElementById('body-toggle');
   bodyToggle.append(...['male', 'female'].map((sex) =>
     choice('body', sex, t('body.' + sex), sex === settings.body)));
@@ -777,7 +742,6 @@
     select(null);
     setBody(sex);
     unhideAll();
-    if (run) showRunBody();
   }
   function lockBody(locked) {
     bodyToggle.querySelectorAll('input').forEach((input) => { input.disabled = locked; });
@@ -785,16 +749,12 @@
   }
   startForm.addEventListener('change', (e) => {
     if (e.target.name === 'category') settings.category = e.target.value;
-    if (e.target.name === 'mode') settings.mode = e.target.value;
-    if (e.target.name === 'group') settings.group = e.target.value;
-    if (e.target.name === 'category' || e.target.name === 'mode') renderModes();
     if (e.target.name !== 'count') renderCounts();
   });
   function showStart() {
     setQuiz(false);
     doneEl.hidden = true;
     newQuizBtn.hidden = true;
-    renderModes();
     renderCounts();
     startEl.hidden = false;
     document.getElementById('start-go').focus();
@@ -803,8 +763,7 @@
     e.preventDefault();
     Object.assign(settings, {
       category: startForm.elements.category.value,
-      count: category().groups ? GROUP_COUNT : Number(startForm.elements.count.value),
-      mode: startForm.elements.mode.value,
+      count: Number(startForm.elements.count.value),
     });
     startEl.hidden = true;
     setQuiz(true);
@@ -872,7 +831,6 @@
   }
 
   q$('reveal').addEventListener('click', () => {
-    if (run) { endRun('gaveUp'); return; }
     if (answered) return;
     select(null);
     if (question.type === 'name') finishName(null);
@@ -883,210 +841,8 @@
   q$('guess-form').addEventListener('submit', (e) => { e.preventDefault(); submit(); });
   guessInput.addEventListener('input', () => {
     submitBtn.disabled = !guessInput.value.trim();
-    if (run) runGuess(false);
   });
   q$('next').addEventListener('click', () => (deck.length ? nextQuestion() : finishQuiz()));
-
-  // Name all / find all: a timed run over every part in the category. The
-  // rest of the body is hidden; the category's parts start as faint ghosts
-  // and turn solid once named. Name all takes any of them as typed; find all
-  // only the one the player clicked (as CountryGuesser's list all / find all).
-  // Name all asks for the parts of both bodies (so the organs include the
-  // prostate and the uterus alike), and once everything the body on show has
-  // is named it switches to the other body for the rest. Find all keeps to
-  // the body on show, since every part has to be clicked.
-  const RUN_SECONDS = { name: 5 * 60, find: 10 * 60 }, LOW_SECONDS = 60;
-  // Unnamed parts are grey, front faces only, so layers don't stack up into
-  // a solid body and each named part stands out in its own colour.
-  const GHOST = 0.2, GHOST_COLOR = 0xa0a6ae;
-  // { mode, ids: part ids in play, found: Set of named part ids,
-  //   target: the mesh clicked in find all, ends: ms timestamp, tick }
-  let run = null;
-
-  const clock = (s) => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
-  const secondsLeft = () => Math.max(0, Math.ceil((run.ends - Date.now()) / 1000));
-  const items = () => t('group.' + settings.group + '.items');
-  const pidOf = (m) => m.userData.part.id;
-  // Meshes of the run's parts, in the body on show or in both.
-  const shownRunMeshes = () => meshes.filter((m) => run.ids.includes(pidOf(m)));
-  const allRunMeshes = () => allMeshes.filter((m) => run.ids.includes(pidOf(m)));
-
-  function ghost(mesh) {
-    mesh.material.color.setHex(GHOST_COLOR);
-    mesh.material.side = THREE.FrontSide;
-    setOpacity(mesh, GHOST);
-  }
-  function solid(mesh) {
-    mesh.material.color.setHex(mesh.userData.baseColor);
-    mesh.material.side = THREE.DoubleSide;
-    setOpacity(mesh, 1);
-  }
-
-  function startRun() {
-    const pool = settings.mode === 'name'
-      ? allMeshes.filter((m) => m.userData.part.kind === 'target' && inCategory(pidOf(m)))
-      : categoryMeshes();
-    run = { mode: settings.mode, ids: [...new Set(pool.map(pidOf))], found: new Set(), target: null,
-      ends: Date.now() + RUN_SECONDS[settings.mode] * 1000, tick: null };
-    showRunBody();
-    q$('topic').textContent = t('run.' + run.mode + '.title');
-    q$('prompt').textContent = t('run.' + run.mode + '.prompt', { total: run.ids.length, items: items() });
-    q$('hint').hidden = true;
-    q$('guess-form').hidden = false;
-    guessInput.value = '';
-    guessInput.disabled = false;
-    guessInput.placeholder = t('run.' + run.mode + '.placeholder');
-    q$('result').hidden = true;
-    q$('clue').hidden = q$('explain').hidden = q$('source').hidden = true;
-    q$('reveal').textContent = t('run.giveUp');
-    q$('reveal').hidden = false;
-    submitBtn.hidden = true;
-    q$('next').hidden = true;
-    q$('timer').hidden = false;
-    updateRun();
-    run.tick = setInterval(updateRun, 250);
-    guessInput.focus();
-  }
-  // Hide all but the run's parts in the body on show (one undoable hide, so
-  // Undo or Unhide all brings the rest back), each ghosted or solid.
-  function showRunBody() {
-    hide(meshes.filter((m) => !run.ids.includes(pidOf(m))));
-    shownRunMeshes().forEach((m) => (run.found.has(pidOf(m)) ? solid(m) : ghost(m)));
-  }
-  // Name all: when the body on show has nothing left to name but the other
-  // body does, show the other one.
-  function switchBodyIfDone() {
-    if (run.mode !== 'name' || !shownRunMeshes().every((m) => run.found.has(pidOf(m)))) return false;
-    const other = settings.body === 'male' ? 'female' : 'male';
-    if (allRunMeshes().every((m) => m.userData.part.sex !== other || run.found.has(pidOf(m)))) return false;
-    showBody(other);
-    return true;
-  }
-  function stopRun() {
-    if (!run) return;
-    clearInterval(run.tick);
-    allRunMeshes().forEach(solid);
-    run = null;
-  }
-  function updateRun() {
-    const left = secondsLeft();
-    q$('progress').textContent = t('run.progress', { found: run.found.size, total: run.ids.length });
-    q$('timer').textContent = clock(left);
-    q$('timer').classList.toggle('low', left <= LOW_SECONDS);
-    if (!left) endRun('time');
-  }
-  function feedback(text, good) {
-    const verdict = q$('verdict');
-    verdict.className = 'quiz-verdict ' + (good ? 'right' : 'wrong');
-    verdict.textContent = text;
-    q$('result').hidden = !text;
-  }
-  function shake(text) {
-    guessInput.classList.remove('wrong');
-    void guessInput.offsetWidth;  // restart the animation
-    guessInput.classList.add('wrong');
-    feedback(text, false);
-  }
-
-  // Find all: clicking a faded part makes it the one to name; clicking a
-  // named one just shows its name, as outside the quiz.
-  function pickInRun(mesh) {
-    if (run.target) {
-      ghost(run.target);
-      run.target = null;
-    }
-    const named = mesh && run.found.has(pidOf(mesh));
-    if (!named) select(null);
-    if (!mesh) return;
-    if (named) { select(mesh); return; }
-    if (run.mode !== 'find') return;  // name all: a click would give the name away
-    run.target = mesh;
-    mesh.material.color.setHex(HIGHLIGHT);
-    setOpacity(mesh, 1);
-    feedback(t('run.nameIt'), true);
-    guessInput.focus();
-  }
-
-  function accept(pid) {
-    if (run.target && pidOf(run.target) === pid) run.target = null;
-    run.found.add(pid);
-    shownRunMeshes().filter((m) => pidOf(m) === pid).forEach(solid);
-    guessInput.value = '';
-    // A part only the other body has: show that body, so the player sees it.
-    const elsewhere = !meshById[pid];
-    if (elsewhere) showBody(settings.body === 'male' ? 'female' : 'male');
-    const switched = !elsewhere && switchBodyIfDone();
-    feedback(t(elsewhere ? 'run.shown.' + settings.body : switched ? 'run.switched.' + settings.body : 'run.got',
-      { part: t('part.' + pid) }), true);
-    updateRun();
-    if (run.found.size === run.ids.length) endRun('won');
-  }
-
-  // Runs on every keystroke; `force` is Enter. Both modes wait for Enter and
-  // take only an exact name or alias (case, accents, punctuation, word order
-  // and a plural -s still don't matter; see nameKey). Find all scores only
-  // the part the player clicked.
-  function runGuess(force) {
-    guessInput.classList.remove('wrong');
-    if (!force) return;
-    const text = guessInput.value;
-    const key = nameKey(text);
-    if (!key) return;
-    const named = (ids) => exactly(key, ids)[0];
-    // Without a part clicked, keep the text so it can go in after the click.
-    const target = run.target && pidOf(run.target);
-    if (run.mode === 'find' && !target) { shake(t('run.clickFirst')); return; }
-    guessInput.value = '';
-
-    // The name of a whole group (cerebrum, heart) asks for its parts.
-    const group = named(Object.keys(GROUPS));
-    if (run.mode === 'find') {
-      if (exactly(key, Object.keys(nameKeys)).includes(target)) { accept(target); return; }
-      if (group && group === groupOf[target]) { shake(t('run.whole', { guess: text.trim() })); return; }
-      const other = named(Object.keys(nameKeys));
-      shake(t(other ? 'run.wrongPart' : 'run.notIt', { guess: text.trim() }));
-      return;
-    }
-
-    const pid = named(run.ids);
-    if (!pid && group && GROUPS[group].some((id) => run.ids.includes(id)))
-      shake(t('run.whole', { guess: text.trim() }));
-    else if (!pid) shake(t('run.notOnList', { guess: text.trim() }));
-    else if (run.found.has(pid)) feedback(t('run.already', { part: t('part.' + pid) }), false);
-    else accept(pid);
-  }
-
-  // why: 'won', 'time' or 'gaveUp'. The overview lists what was missed, then
-  // what was named.
-  function endRun(why) {
-    if (!run) return;
-    const { ids, found } = run;
-    const left = secondsLeft();
-    clearInterval(run.tick);
-    const total = ids.length, pct = Math.round((100 * found.size) / total);
-    document.getElementById('done-title').textContent = t('done.run.' + why);
-    document.getElementById('done-score').textContent =
-      t('done.run.score', { found: found.size, total, items: items(), pct })
-      + (why === 'won' ? ' ' + t('done.run.left', { time: clock(left) }) : '');
-    document.getElementById('done-topics').replaceChildren();
-    const name = (pid) => t('part.' + pid);
-    const byName = (a, b) => name(a).localeCompare(name(b));
-    const missed = ids.filter((pid) => !found.has(pid)).sort(byName);
-    document.getElementById('done-list').replaceChildren(...[...missed, ...[...found].sort(byName)].map((pid) => {
-      const li = document.createElement('li');
-      const got = found.has(pid);
-      li.className = got ? 'right' : 'wrong';
-      const detail = document.createElement('p');
-      detail.className = 'done-detail';
-      detail.textContent = t(got ? 'done.right' : 'done.run.missed', { answer: name(pid) });
-      li.append(detail);
-      return li;
-    }));
-    setQuiz(false);
-    newQuizBtn.hidden = true;
-    doneEl.hidden = false;
-    document.getElementById('done-again').focus();
-  }
 
   function resize() {
     const { clientWidth: w, clientHeight: h } = stage;

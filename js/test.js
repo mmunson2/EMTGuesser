@@ -10,11 +10,14 @@
   const $ = (id) => document.getElementById(id);
   const BANK = Object.fromEntries(window.ENTRANCE_QUESTIONS.map((q) => [q.id, q]));
   const TESTS = window.PRACTICE_TESTS;
-  const SCORES_KEY = 'anatomyguesser.tests';
+  // Scores saved before the split from AnatomyGuesser are read from its key.
+  const SCORES_KEY = 'emtguesser.tests', OLD_KEY = 'anatomyguesser.tests';
   const startForm = $('start-form'), testForm = $('test');
   let test = null, sitting = [], submitted = false;
 
-  const scores = () => { try { return JSON.parse(localStorage.getItem(SCORES_KEY)) ?? {}; } catch { return {}; } };
+  const scores = () => {
+    try { return JSON.parse(localStorage.getItem(SCORES_KEY) ?? localStorage.getItem(OLD_KEY)) ?? {}; } catch { return {}; }
+  };
   function shuffled(list) {
     const a = list.slice();
     for (let i = a.length - 1; i > 0; i--) {
