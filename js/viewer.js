@@ -250,14 +250,12 @@
   let quizOn = false, deck = [], question = null, answered = false, asked = 0;
   // Chosen on the start screen: category id and number of questions (0 = all).
   const settings = { category: CATEGORIES[0].id, count: 10, body: 'male' };
-  // Two categories drawn from all the others: Focused asks the questions
-  // the player added with the focus button (js/focus.js), Memorize those
-  // marked `rote` (acronyms, numbers, lists to learn by heart).
+  // A category drawn from all the others: Focused asks the questions the
+  // player added with the focus button (js/focus.js).
   const allQuestions = () => CATEGORIES.flatMap((c) => c.questions);
   const FOCUSED = { id: 'focused', named: false,
     get questions() { return allQuestions().filter((q) => FOCUS.has(q.id)); } };
-  const ROTE = { id: 'rote', named: false, questions: allQuestions().filter((q) => q.rote) };
-  const MIXES = [ROTE, FOCUSED];
+  const MIXES = [FOCUSED];
   const category = () => [...CATEGORIES, ...MIXES].find((c) => c.id === settings.category);
   // One entry per answered question, for the overview at the end.
   let history = [], marked = [];
@@ -586,7 +584,7 @@
     // A written name question explains itself. Otherwise single-answer clues
     // only: a "Select the organs of…" prompt reads oddly here.
     if (question.prompt) { showResult(question); return; }
-    // (Focused and Memorize borrow from every category.)
+    // (Focused borrows from every category.)
     const bank = MIXES.includes(category()) ? allQuestions() : category().questions;
     const related = shuffled(bank.filter((q) => q.answer === question.answer))[0];
     showResult(related ?? null, true);

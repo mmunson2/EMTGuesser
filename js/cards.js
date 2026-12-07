@@ -1,4 +1,4 @@
-// Notecards (cards.html): the Entrance Exam's typed questions without the 3D
+// Notecards (cards.html): the Coursework, Vocab and Entrance Exam typed questions without the 3D
 // body, for phones, which index.html sends here. Same questions, grader
 // (js/grade.js) and result layout as the viewer's text questions.
 (function () {
@@ -11,7 +11,7 @@
   const $ = (id) => document.getElementById(id);
   const q$ = (id) => $('quiz-' + id);
   // Typed questions only, and not those about a highlighted part (`show`).
-  const POOL = window.ENTRANCE_QUESTIONS.filter((q) => q.type === 'text' && !q.show);
+  const POOL = [...window.COURSE_QUESTIONS, ...window.VOCAB_QUESTIONS, ...window.ENTRANCE_QUESTIONS].filter((q) => q.type === 'text' && !q.show);
   const COUNTS = [10, 20, 50, 0];
   const startForm = $('start-form'), quizEl = $('quiz'), doneEl = $('done');
   const guessInput = q$('guess'), submitBtn = q$('submit');
@@ -26,12 +26,14 @@
     return a;
   }
 
-  // Which questions: all of them, the ones to learn by heart (`rote`), or
+  // Which questions: all of them, Coursework's, Vocab's, the Entrance Exam's, or
   // those added with the focus button (js/focus.js), which is off while
   // none of the pool is focused.
   const WHICH = {
     all: () => POOL,
-    rote: () => POOL.filter((q) => q.rote),
+    coursework: () => POOL.filter((q) => window.COURSE_QUESTIONS.includes(q)),
+    vocab: () => POOL.filter((q) => window.VOCAB_QUESTIONS.includes(q)),
+    entrance: () => POOL.filter((q) => window.ENTRANCE_QUESTIONS.includes(q)),
     focused: () => POOL.filter((q) => FOCUS.has(q.id)),
   };
   const choice = (name, value, text, checked, disabled = false, tip = '') => {

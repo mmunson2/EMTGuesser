@@ -70,6 +70,8 @@ CHECKS = r"""(OVERLAYS) => {
       if (q.overlay && !OVERLAYS.includes(q.overlay)) errors.push(`${where}: unknown overlay "${q.overlay}"`);
       if (q.impact && !D.IMPACTS[q.impact]) errors.push(`${where}: unknown impact site "${q.impact}"`);
       if (!SOURCES[q.source]) errors.push(`${where}: unknown source "${q.source}"`);
+      if (['coursework', 'vocab'].includes(cat.id) !== (q.source === 'aaos'))
+        errors.push(`${where}: Coursework and Vocab questions, and only they, cite the course textbook (aaos)`);
       if (!I18N['quiz.topic.' + q.topic]) errors.push(`${where}: no quiz.topic.${q.topic} in en.js`);
       if (!q.prompt || (!q.explain && q.type !== 'text')) errors.push(`${where}: missing prompt or explain`);
       if (q.type && !['text', 'name'].includes(q.type)) errors.push(`${where}: unknown type "${q.type}"`);
@@ -108,8 +110,7 @@ CHECKS = r"""(OVERLAYS) => {
   info.push(`${noAlias.length} parts without aliases: ${noAlias.join(', ')}`);
   const oneBody = targets.filter((id) => !bodiesOf(id).includes('both') && bodiesOf(id).length === 1);
   info.push(`one body only: ${oneBody.map((id) => id + ' (' + bodiesOf(id)[0] + ')').join(', ')}`);
-  const counts = CATEGORIES.map((c) => `${c.id} ${c.questions.length}`).join(', ')
-    + `; rote ${CATEGORIES.flatMap((c) => c.questions).filter((q) => q.rote).length}`;
+  const counts = CATEGORIES.map((c) => `${c.id} ${c.questions.length}`).join(', ');
   const summary = `${targets.length} target parts, ${parts.length} meshes; clues: ${counts}`;
   return { errors, warnings, info, summary };
 }"""
@@ -157,15 +158,14 @@ def play(page):
 
 def play_focused(page):
     """Focus one question, then the Focused category must ask just it;
-    Memorize must ask a `rote` question. A list saved under AnatomyGuesser's
-    old key must still be read."""
+    a list saved under AnatomyGuesser's old key must still be read."""
     problems = []
     page.evaluate("localStorage.removeItem('emtguesser.focused');"
                   "localStorage.setItem('anatomyguesser.focused', '[\"old\"]')")
     if not page.evaluate("FOCUS.has('old')"):
         problems.append("focus: the old anatomyguesser.focused list isn't read")
     page.evaluate("localStorage.removeItem('anatomyguesser.focused')")
-    choose(page, "category", "emt")
+    choose(page, "category", "entrance")
     page.click("#start-go")
     prompt = page.inner_text("#quiz-prompt")
     page.click("#quiz-focus")
@@ -182,14 +182,7 @@ def play_focused(page):
     page.click("#new-quiz")
     if not page.is_disabled("#start-go"):
         problems.append("focus: Focused can start with nothing focused")
-    # Memorize asks only questions marked `rote`.
-    choose(page, "category", "rote")
-    page.click("#start-go")
-    if not page.evaluate("ANATOMY_DEBUG.question().rote"):
-        problems.append(f"rote: Memorize asked {page.evaluate('ANATOMY_DEBUG.question().id')}")
-    page.click("#quiz-quit")
-    page.click("#new-quiz")
-    choose(page, "category", "emt")
+    choose(page, "category", "entrance")
     return problems
 
 
@@ -268,14 +261,14 @@ def play_cards(browser):
         page.click("#quiz-next")
     if "1 of 10" not in page.inner_text("#done-score"):
         problems.append(f"cards: done screen says {page.inner_text('#done-score')!r}")
-    # Memorize: only `rote` questions; Focused is off with nothing focused.
+    # Coursework: only its own questions; Focused is off with nothing focused.
     page.click("#done-again")
     if not page.is_disabled('input[name=which][value="focused"]'):
         problems.append("cards: Focused can be picked with nothing focused")
-    page.click('input[name=which][value="rote"] + span')
+    page.click('input[name=which][value="coursework"] + span')
     page.click("#start-go")
-    if not page.evaluate("CARDS_DEBUG.question().rote"):
-        problems.append(f"cards: Memorize asked {page.evaluate('CARDS_DEBUG.question().id')}, not a rote one")
+    if not page.evaluate("COURSE_QUESTIONS.includes(CARDS_DEBUG.question())"):
+        problems.append(f"cards: Coursework asked {page.evaluate('CARDS_DEBUG.question().id')}")
     context.close()
     return problems
 
