@@ -168,6 +168,7 @@
 
   function show(screen) {
     if (screen !== 'quiz' && bodyAuto) setBody(false);
+    if (screen !== 'quiz') window.EMT_SCENE?.cruise();   // no quiz: the ambulance just drives
     if (screen === 'start') renderStart();
     if (screen === 'browse') renderBrowse();
     browseEl.hidden = screen !== 'browse';
@@ -183,6 +184,7 @@
     history = [];
     asked = 0;
     show('quiz');
+    window.EMT_SCENE?.drive();   // off to the first stop while the first card is read
     nextQuestion();
   });
 
@@ -218,6 +220,8 @@
     const score = right ? 1 : result?.credit ?? 0;
     history.push({ question, right, score, given: guess && guess.trim(), answer: question.answer });
     STATS.record(question.id, score);
+    window.EMT_SCENE?.react(right ? 'right' : score ? 'partial' : 'wrong');   // round the ambulance (js/scene.js)
+    window.EMT_SCENE?.drive();   // the ambulance leaves for its next stop
     const verdict = q$('verdict');
     verdict.className = 'quiz-verdict ' + (right ? 'right' : score ? 'partial' : 'wrong');
     verdict.textContent = !result ? t('quiz.textRevealed')
@@ -259,6 +263,7 @@
   q$('override').addEventListener('click', () => {
     Object.assign(history[history.length - 1], { right: true, score: 1, overruled: true });
     STATS.overrule(question.id);
+    window.EMT_SCENE?.react('right');
     q$('verdict').className = 'quiz-verdict right';
     q$('verdict').textContent = t('quiz.textOverruled');
     q$('override').hidden = true;

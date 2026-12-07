@@ -119,7 +119,7 @@ CHECKS = r"""(OVERLAYS) => {
 def static_keys():
     """i18n keys named literally in the pages and their scripts."""
     html = "".join((ROOT / name).read_text() for name in ("index.html", "cards.html", "test.html"))
-    js = "".join((ROOT / "js" / name).read_text() for name in ("viewer.js", "cards.js", "test.js"))
+    js = "".join((ROOT / "js" / name).read_text() for name in ("viewer.js", "cards.js", "test.js", "devart.js"))
     keys = set(re.findall(r'data-t(?:-[a-z-]+)?="([^"]+)"', html))
     keys |= set(re.findall(r"\bt\('([^'{}+]+)'[,)]", js))
     return keys
@@ -409,6 +409,85 @@ def play_desktop_cards(browser):
     return problems
 
 
+PALETTE_CHECK = """() => {
+  const ok = new Set(SCENERY.colours);
+  const c = document.getElementById('scene'), g = c.getContext('2d');
+  const d = g.getImageData(0, 0, c.width, c.height).data, bad = new Set();
+  const hex = (i) => '#' + [d[i], d[i + 1], d[i + 2]].map((v) => v.toString(16).padStart(2, '0')).join('');
+  for (let i = 0; i < d.length; i += 4 * 7) if (!ok.has(hex(i))) bad.add(hex(i));
+  return [...bad].slice(0, 8);
+}"""
+
+
+def play_scene(browser):
+    """cards.html's street (js/scene.js) and dev art page (js/devart.js):
+    every pixel of the scene, cruising and mid-burst, is in the palette;
+    the ambulance cruises, and in a quiz drives to a stop, waits there
+    through a rescue (street still), and leaves on the next answer; the dev page lists
+    every sprite; an edit is kept and applied on the next visit."""
+    problems = []
+    page = browser.new_page(viewport={"width": 1200, "height": 800})
+    page.on("pageerror", lambda e: problems.append(f"scene: page error: {e}"))
+    page.goto((ROOT / "cards.html").as_uri())
+    page.wait_for_function("window.EMT_SCENE && window.DEVART_DEBUG")
+    page.evaluate("localStorage.removeItem(DEVART_DEBUG.KEY)")
+    bad = page.evaluate(PALETTE_CHECK)
+    if bad:
+        problems.append(f"scene: colours outside tools/palette.py: {bad}")
+    start = page.evaluate("EMT_SCENE.pos")
+    page.wait_for_timeout(500)
+    if page.evaluate("EMT_SCENE.pos") <= start:
+        problems.append("scene: the ambulance isn't driving")
+    page.click("#start-go")
+    if page.evaluate("EMT_SCENE.mode") != "trip":
+        problems.append("scene: starting a quiz didn't send the ambulance to a stop")
+    page.evaluate("EMT_SCENE.arrive()")
+    if page.evaluate("EMT_SCENE.mode") != "scene":
+        problems.append("scene: the ambulance didn't stop for its rescue")
+    stopped = page.evaluate("EMT_SCENE.pos")
+    for t in (0.3, 1.5, 3.0):                  # door open, walking out, at the door or wreck
+        page.evaluate(f"EMT_SCENE.rescueAt({t})")
+        page.wait_for_timeout(80)
+        bad = page.evaluate(PALETTE_CHECK)
+        if bad:
+            problems.append(f"scene: colours outside the palette {t}s into a rescue: {bad}")
+    if page.evaluate("EMT_SCENE.pos") != stopped:
+        problems.append("scene: the street moved during a rescue")
+    was = page.evaluate("EMT_SCENE.stop")
+    page.click("#quiz-reveal")
+    if page.evaluate("EMT_SCENE.reaction") != "wrong":
+        problems.append("scene: a shown answer didn't get the wrong-answer reaction")
+    for t in (0.2, 0.7):
+        page.evaluate(f"EMT_SCENE.reactAt({t})")
+        bad = page.evaluate(PALETTE_CHECK)
+        if bad:
+            problems.append(f"scene: colours outside the palette in a reaction: {bad}")
+    if page.evaluate("EMT_SCENE.mode") != "trip" or page.evaluate("EMT_SCENE.loaded") != (was != "dropoff"):
+        problems.append("scene: answering didn't send the ambulance on with the patient picked up or dropped off")
+    page.evaluate("EMT_SCENE.arrive()")
+    if page.evaluate("EMT_SCENE.loaded") and page.evaluate("EMT_SCENE.stop") != "dropoff":
+        problems.append("scene: with a patient on board, the next stop isn't a hospital")
+    # The dev art page: one row per sprite, icon and title.
+    page.click("#dev-open")
+    rows = page.locator("#dev-list li").count()
+    want = page.evaluate("Object.keys(DEVART_DEBUG.original).length")
+    if rows != want:
+        problems.append(f"scene: dev art page lists {rows} sprites, not {want}")
+    # Edit the hydrant: a pixel in the top-left, used on the page.
+    page.locator("#dev-list li", has_text="scene-hydrant").click()
+    if not page.is_visible("#pe-canvas"):
+        problems.append("scene: the pixel editor didn't open")
+    page.evaluate("DEVART_DEBUG.ed.art.px[0] = 0")
+    page.click("#pe-save")
+    page.reload()
+    page.wait_for_function("window.DEVART_DEBUG")
+    if not page.evaluate("!!DEVART_DEBUG.overrides['scene-hydrant'] && DEVART_DEBUG.overrides['scene-hydrant'].px[0] === 0"):
+        problems.append("scene: an edit wasn't kept for the next visit")
+    page.evaluate("localStorage.removeItem(DEVART_DEBUG.KEY)")
+    page.close()
+    return problems
+
+
 def play_tests(browser):
     """test.html on a phone: every item well formed and its `from` question
     real and tested once; a test answered right scores 100%, and a retake
@@ -452,7 +531,7 @@ def main(gaps):
         result = page.evaluate(CHECKS, OVERLAYS)
         en = page.evaluate("Object.keys(I18N)")
         browser = page.context.browser
-        problems = play(page) + play_cards(browser) + play_desktop_cards(browser) + play_tests(browser)
+        problems = play(page) + play_cards(browser) + play_desktop_cards(browser) + play_scene(browser) + play_tests(browser)
         errors = page.errors + result["errors"] + problems
     errors += [f"no {key} in en.js (used in index.html or viewer.js)"
                for key in sorted(static_keys() - set(en))]

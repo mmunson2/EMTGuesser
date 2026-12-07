@@ -195,3 +195,102 @@ body:has(#done:not([hidden])) .body-toggle { z-index: 9; }
 .test-focus { margin-left: auto; font: inherit; font-size: 12px; color: inherit; background: #23262c;
   border: 1px solid #3a3e46; border-radius: 4px; padding: .15rem .6rem; cursor: pointer; white-space: nowrap; }
 .test-focus[aria-pressed="true"] { color: #f5c542; border-color: #7a6524; }
+
+/* ------------------------------------------------------- the street scene */
+/* js/scene.js draws the town on a canvas fixed behind everything; the
+   cards scroll over it and leave the road clear at the bottom. */
+.scene { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: -1; display: block; }
+html:has(body.cards) { background: #2d1b4e; }
+body.cards { background: none; }
+.cards main { padding-bottom: 200px; }
+.cards .bar { background: rgba(26, 11, 46, .9); border-bottom: 2px solid #ff4fd8; align-items: center; }
+.bar .logo { margin: 0; line-height: 0; }
+.bar .logo-art { display: block; }
+.cards .modal-card, .cards .quiz { background: rgba(26, 11, 46, .93); border: 2px solid #ff4fd8;
+  border-radius: 10px; padding: 1.1rem 1.3rem; box-shadow: 0 0 0 2px #1a0b2e, 0 0 24px rgba(255, 79, 216, .35); }
+/* A pixel tile is the whole button (2x its 18px art, so pixels stay square). */
+.tile-btn { width: 36px; height: 36px; padding: 0; border: 0; border-radius: 0; background: none;
+  display: block; cursor: pointer; }
+.tile-btn .icon { width: 36px; height: 36px; display: block; }
+.tile-btn:hover .icon { filter: brightness(1.15); }
+.tile-btn:active .icon { transform: translate(1px, 1px); filter: brightness(.9); }
+.tile-btn:focus-visible { outline: 2px solid #36c2ff; outline-offset: 2px; }
+.bar-dev { margin-left: auto; }
+
+/* The dev art sheet (from TimelineGuesser), in this page's colours. */
+.sheet { --bg: #101215; --bg-raised: #1b1e23; --line: #2f333b; --text: #e8e6e1; --text-dim: #8a8f98;
+  --accent: #36c2ff; --go: #4cd38a;
+  position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; padding: 16px;
+  background: rgba(8, 9, 11, .6); }
+.sheet[hidden] { display: none; }
+.sheet .card { max-height: calc(100vh - 32px); overflow-y: auto; background: var(--bg-raised);
+  border: 1px solid var(--line); border-radius: 12px; padding: 20px 22px 0; color: var(--text); }
+.sheet .card h2 { margin: 0; font-size: 20px; }
+.sheet-line { margin: 5px 0 12px; color: var(--text-dim); font-size: 13.5px; }
+.sheet-actions { position: sticky; bottom: 0; display: flex; justify-content: flex-end; gap: 8px;
+  padding: 14px 0 16px; background: linear-gradient(to top, var(--bg-raised) 72%, transparent); }
+.sheet-actions button:not(.pe-btn) { font: inherit; color: inherit; background: #23262c; border: 1px solid #3a3e46;
+  border-radius: 4px; padding: .4rem 1rem; cursor: pointer; }
+.sheet-actions .primary { background: var(--accent); border-color: var(--accent); color: #0d1014; font-weight: 600; }
+
+/* ------------------------------------------------------------- dev art */
+.sheet.dev { z-index: 30; }
+.dev-card { width: min(820px, 100%); }
+.dev-card h3 { margin: 20px 0 8px; font-size: 15px; }
+.dev-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
+.dev-list li { display: flex; gap: 10px; align-items: center; padding: 8px; border: 1px solid var(--line); border-radius: 10px; font-size: 12.5px; min-width: 0; }
+.dev-art { flex: 0 0 auto; display: grid; place-items: center; min-width: 48px; max-width: 120px; overflow: hidden; }
+.dev-art canvas, .dev-art svg { display: block; max-width: 120px; height: auto; image-rendering: pixelated; }
+.dev-list code { font-weight: 600; color: var(--text); }
+.dev-size { color: var(--accent); font-variant-numeric: tabular-nums; }
+.dev-list p { margin: 2px 0 0; color: var(--text-dim); }
+.dev-list .dev-wide { grid-column: 1 / -1; }
+.dev-wide .dev-art, .dev-wide .dev-art svg { max-width: 100%; }
+
+/* ------------------------------------------------------------ pixel editor */
+.dev-editable { cursor: pointer; transition: border-color .12s; }
+.dev-editable:hover, .dev-editable:focus-visible { border-color: var(--accent); outline: none; }
+.dev-edited { border-color: color-mix(in srgb, var(--go) 60%, var(--line)); }
+.dev-tag { display: inline-block; margin-top: 3px; font-size: 11px; color: var(--go); font-weight: 600; }
+.dev-card:has(.pe:not([hidden])) { width: min(940px, 100%); }
+.pe[hidden], #dev-index[hidden] { display: none; }
+.pe-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.pe-head code { font-weight: 600; font-size: 15px; }
+.pe-edited { font-size: 12px; color: var(--go); font-weight: 600; }
+/* Buttons are the pixel tiles themselves, at 2x, like the zoom buttons. */
+.pe .pe-btn { padding: 0; border: 0; background: none; border-radius: 0; line-height: 0; cursor: pointer; }
+.pe .pe-btn .icon { width: 36px; height: 36px; display: block; }
+.pe .pe-btn:hover:not(:disabled) .icon { filter: brightness(1.15); }
+.pe .pe-btn:active:not(:disabled) .icon { transform: translate(1px, 1px); filter: brightness(.9); }
+.pe .pe-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pe .pe-btn:disabled { opacity: .35; cursor: default; }
+.pe .pe-btn[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pe .pe-btn[aria-pressed="true"] .icon { filter: brightness(1.25); }
+.pe-bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.pe-tools, .pe-opts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.pe-opts { font-size: 13px; color: var(--text-dim); }
+.pe-sep { width: 1px; height: 28px; background: var(--line); margin: 0 4px; }
+.pe-zoom { min-width: 34px; text-align: center; font-variant-numeric: tabular-nums; color: var(--text); }
+.pe-opts label { display: inline-flex; align-items: center; gap: 4px; }
+.pe-dim input { width: 58px; padding: 4px 6px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+.pe-dim input:disabled { opacity: .5; }
+.pe-main { display: grid; grid-template-columns: minmax(0, 1fr) 230px; gap: 16px; align-items: start; }
+/* The stage scrolls when zoomed in; margin:auto centres the canvas
+   without clipping its top-left when it is bigger than the stage. */
+.pe-stage { display: flex; min-height: 200px; max-height: min(62vh, 560px); padding: 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; overflow: auto; }
+#pe-canvas { display: block; flex: 0 0 auto; margin: auto; cursor: crosshair; touch-action: none; image-rendering: pixelated; }
+.pe-palette { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; }
+.pe-swatch { aspect-ratio: 1; min-width: 0; padding: 0; border: 2px solid transparent; border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .25); }
+.pe-swatch[aria-checked="true"] { border-color: var(--text); box-shadow: 0 0 0 2px var(--accent); }
+.pe-clear { background: repeating-conic-gradient(#c9cfd8 0 25%, #e6e9ee 0 50%) 0 0 / 8px 8px; }
+.pe-hint { margin: 8px 0 0; font-size: 12px; color: var(--text-dim); }
+.pe-side h4 { margin: 14px 0 6px; font-size: 13px; }
+.pe-preview { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.pe-preview figure { margin: 0; }
+.pe-preview canvas { display: block; max-width: 100%; image-rendering: pixelated; border-radius: 4px; }
+.pe-preview figcaption { font-size: 11px; color: var(--text-dim); margin-top: 2px; }
+.pe-actions { gap: 12px; }
+@media (max-width: 700px) {
+  .pe-main { grid-template-columns: 1fr; }
+}
+

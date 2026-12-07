@@ -13,7 +13,7 @@ PY := .venv/bin/python
 export ANATOMY_DATA := $(DATA)
 
 .PHONY: help setup setup-anny fetch model export-zanatomy fit-hra fit-zanatomy fit-anny \
-        check shot clean-venv
+        check shot icons scenery clean-venv
 
 help:  ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-16s %s\n", $$1, $$2}'
@@ -48,6 +48,12 @@ fit-zanatomy: setup  ## Refit Z-Anatomy onto our body (after export-zanatomy)
 
 fit-anny: setup-anny  ## Refit the female skin (when the female anatomy changes; slow)
 	$(PY) build/fit_anny.py "$(BP3D)" "$(HRA)"
+
+icons:  ## Pixel-art buttons and logo -> js/icons.js (art in tools/icons.py)
+	python3 tools/icons.py
+
+scenery:  ## Pixel-art street and ambulance -> js/scenery.js (art in tools/scenery.py)
+	python3 tools/scenery.py
 
 check: setup  ## Validate questions, names and the model in headless Chrome
 	$(PY) tools/check.py $(ARGS)
