@@ -246,12 +246,19 @@ def play_cards(browser):
         problems.append(f"cards: pool empty or holds questions that need the body: {bad}")
     page.click('input[name=count][value="10"] + span')
     page.click("#start-go")
+    # Second question: one of two prefixes, for half a point.
+    page.evaluate("CARDS_DEBUG.deck().splice(-1, 1, CARDS_DEBUG.pool.find((q) => q.id === 'cw-pos-around'))")
     for i in range(10):
         if i == 0:
             page.fill("#quiz-guess", page.evaluate("CARDS_DEBUG.question().answer"))
             page.press("#quiz-guess", "Enter")
             if "Correct" not in page.inner_text("#quiz-verdict"):
                 problems.append(f"cards: model answer graded {page.inner_text('#quiz-verdict')!r}")
+        elif i == 1:
+            page.fill("#quiz-guess", "circum")
+            page.press("#quiz-guess", "Enter")
+            if "0.5 point" not in page.inner_text("#quiz-verdict"):
+                problems.append(f"cards: one of two prefixes graded {page.inner_text('#quiz-verdict')!r}")
         else:
             page.click("#quiz-reveal")
             if page.is_visible("#quiz-keys"):
@@ -259,16 +266,78 @@ def play_cards(browser):
         if page.evaluate("document.documentElement.scrollWidth > innerWidth"):
             problems.append("cards: the page scrolls sideways on a phone")
         page.click("#quiz-next")
-    if "1 of 10" not in page.inner_text("#done-score"):
+    if "1.5 of 10" not in page.inner_text("#done-score"):
         problems.append(f"cards: done screen says {page.inner_text('#done-score')!r}")
     # Coursework: only its own questions; Focused is off with nothing focused.
     page.click("#done-again")
     if not page.is_disabled('input[name=which][value="focused"]'):
         problems.append("cards: Focused can be picked with nothing focused")
+    # Browse: the whole set, a filter, and a star that adds to Focused.
+    page.click("#start-browse")
+    shown = page.locator(".browse-item").count()
+    if shown != page.evaluate("CARDS_DEBUG.pool.length"):
+        problems.append(f"cards: Browse lists {shown} cards, not the whole set")
+    page.fill("#browse-filter", "prefixes around")
+    hits = page.evaluate("[...document.querySelectorAll('.browse-item:not([hidden])')].map((li) => li.dataset.id)")
+    if "cw-pos-around" not in hits or len(hits) > 5:
+        problems.append(f"cards: Browse filter 'prefixes around' shows {hits}")
+    page.click('.browse-item[data-id="cw-pos-around"] .quiz-focus')
+    if page.evaluate("document.documentElement.scrollWidth > innerWidth"):
+        problems.append("cards: Browse scrolls sideways on a phone")
+    # The quiz above answered cw-pos-around for half a point.
+    tally = page.inner_text('.browse-item[data-id="cw-pos-around"] .browse-history')
+    if "0.5 of 1" not in tally or page.locator('.browse-item[data-id="cw-pos-around"] .dot.partial').count() != 1:
+        problems.append(f"cards: Browse history for cw-pos-around says {tally!r}")
+    page.click("#browse-back")
+    if "(1)" not in page.inner_text('input[name=which][value="focused"] + span'):
+        problems.append("cards: a card starred in Browse isn't in Focused")
+    page.evaluate("localStorage.clear()")
+    # Deck order: unseen first, with missed ones mixed in.
+    order = page.evaluate("""() => {
+      const pool = CARDS_DEBUG.pool.slice(0, 40);
+      pool.slice(0, 20).forEach((q) => STATS.record(q.id, 1));
+      pool.slice(20, 30).forEach((q) => STATS.record(q.id, 0));
+      const deck = CARDS_DEBUG.buildDeck(pool, 10);
+      const kind = (q) => pool.indexOf(q) < 20 ? 'right' : pool.indexOf(q) < 30 ? 'missed' : 'unseen';
+      const n = (k) => deck.filter((q) => kind(q) === k).length;
+      const all = CARDS_DEBUG.buildDeck(pool.slice(0, 30), 15);
+      localStorage.clear();
+      return [n('unseen'), n('missed'), n('right'), all.filter((q) => kind(q) === 'missed').length];
+    }""")
+    if order != [7, 3, 0, 10]:
+        problems.append(f"cards: deck of 10 drew unseen/missed/right {order[:3]}, not [7, 3, 0]; "
+                        f"with no unseen it took {order[3]} of 10 missed")
     page.click('input[name=which][value="coursework"] + span')
+    missing = page.evaluate("[...new Set(COURSE_QUESTIONS.map((q) => q.topic))].filter((c) => !COURSE_CHAPTERS[c])")
+    if missing:
+        problems.append(f"cards: Coursework topics without a chapter in COURSE_CHAPTERS: {missing}")
+    # Mastery: cw-pos-around (terminology) was answered for half a point earlier
+    # but localStorage was cleared since; record a result and re-render.
+    badge = page.evaluate("""() => {
+      const qs = COURSE_QUESTIONS.filter((q) => q.topic === 'ems');
+      qs.forEach((q) => STATS.record(q.id, 1));
+      STATS.record(qs[0].id, 0);
+      document.querySelector('input[name=which][value=coursework]').dispatchEvent(new Event('change', { bubbles: true }));
+      const b = document.querySelector('input[name=chapter][value=ems] + span .mastery');
+      return [b.className, b.textContent, qs.length];
+    }""")
+    want = f"{round(100 * (badge[2] - 1) / badge[2])}%"
+    if badge[1] != want or "high" not in badge[0]:
+        problems.append(f"cards: Ch. 1 mastery badge {badge[:2]}, not {want} green")
+    page.evaluate("localStorage.clear()")
+    page.click('input[name=chapter][value="wellness"] + span')
     page.click("#start-go")
-    if not page.evaluate("COURSE_QUESTIONS.includes(CARDS_DEBUG.question())"):
-        problems.append(f"cards: Coursework asked {page.evaluate('CARDS_DEBUG.question().id')}")
+    q = page.evaluate("CARDS_DEBUG.question()")
+    if not page.evaluate("COURSE_QUESTIONS.includes(CARDS_DEBUG.question())") or q["topic"] != "wellness":
+        problems.append(f"cards: Coursework chapter 2 asked {q['id']}")
+    # Entrance Exam as a practice test: Start opens test.html.
+    page.click("#quiz-quit")
+    page.click('input[name=which][value="entrance"] + span')
+    page.click('input[name=mode][value="test"] + span')
+    if page.is_visible("#start-count-set") or page.is_visible("#start-browse"):
+        problems.append("cards: practice test mode still offers a count or Browse")
+    page.click("#start-go")
+    page.wait_for_url("**/test.html")
     context.close()
     return problems
 
@@ -292,6 +361,52 @@ TEST_CHECKS = r"""() => {
   }
   return errors;
 }"""
+
+
+def play_desktop_cards(browser):
+    """cards.html on a computer: it asks the `show` questions too, opens the
+    body beside a card about a highlighted part, highlights that part in the
+    embedded viewer, and closes the body again on the next plain question."""
+    problems = []
+    page = browser.new_page(viewport={"width": 1200, "height": 800})
+    page.on("pageerror", lambda e: problems.append(f"desktop cards: page error: {e}"))
+    page.goto((ROOT / "cards.html").as_uri())
+    page.wait_for_function("window.CARDS_DEBUG")
+    if not page.evaluate("CARDS_DEBUG.pool.some((q) => q.show)"):
+        problems.append("desktop cards: no questions about a highlighted part")
+    if page.is_visible("#cards-body"):
+        problems.append("desktop cards: the body shows before it's needed")
+    page.click("#start-go")
+    # Put a `show` question next, then a plain one after it.
+    page.evaluate("""() => {
+      const pool = CARDS_DEBUG.pool;
+      CARDS_DEBUG.deck().push(pool.find((q) => !q.show), pool.find((q) => q.show));
+    }""")
+    page.click("#quiz-reveal")
+    page.click("#quiz-next")
+    show = page.evaluate("CARDS_DEBUG.question().show")
+    if not page.is_visible("#cards-body"):
+        problems.append("desktop cards: the body didn't open for a highlighted part")
+    else:
+        page.wait_for_selector("#cards-body iframe")
+        page.wait_for_function("document.querySelector('#cards-body .cards-body-loading').hidden", timeout=60000)
+        frame = next(f for f in page.frames if "embed" in f.url)
+        page.wait_for_timeout(300)
+        marked = frame.evaluate("""(show) => ANATOMY_DEBUG.meshesOf(show)
+          .every((m) => m.material.color.getHex() === 0x36c2ff)""", show)
+        if not marked:
+            problems.append(f"desktop cards: the embedded body didn't highlight {show}")
+        if frame.is_visible("#start"):
+            problems.append("desktop cards: the embedded body shows its start screen")
+    page.click("#quiz-reveal")
+    page.click("#quiz-next")
+    if page.is_visible("#cards-body"):
+        problems.append("desktop cards: the body stayed open after the highlighted part's question")
+    page.click("#quiz-body")
+    if not page.is_visible("#cards-body"):
+        problems.append("desktop cards: Show body didn't open the body")
+    page.close()
+    return problems
 
 
 def play_tests(browser):
@@ -336,7 +451,8 @@ def main(gaps):
         page.wait_for_timeout(500)
         result = page.evaluate(CHECKS, OVERLAYS)
         en = page.evaluate("Object.keys(I18N)")
-        problems = play(page) + play_cards(page.context.browser) + play_tests(page.context.browser)
+        browser = page.context.browser
+        problems = play(page) + play_cards(browser) + play_desktop_cards(browser) + play_tests(browser)
         errors = page.errors + result["errors"] + problems
     errors += [f"no {key} in en.js (used in index.html or viewer.js)"
                for key in sorted(static_keys() - set(en))]

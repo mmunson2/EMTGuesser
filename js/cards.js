@@ -1,6 +1,9 @@
-// Notecards (cards.html): the Coursework, Vocab and Entrance Exam typed questions without the 3D
-// body, for phones, which index.html sends here. Same questions, grader
-// (js/grade.js) and result layout as the viewer's text questions.
+// Notecards (cards.html), where index.html sends everyone: the Coursework,
+// Vocab and Entrance Exam typed questions, with the same grader
+// (js/grade.js) and result layout as the viewer's text questions. On a
+// computer the 3D body opens beside the card when it's needed (an embedded
+// index.html?viewer&embed); phones, which can't load it well, skip the
+// questions that need it.
 (function () {
   const t = (key, vars = {}) => (I18N[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '');
   document.querySelectorAll('[data-t]').forEach((el) => { el.textContent = t(el.dataset.t); });
@@ -10,10 +13,15 @@
 
   const $ = (id) => document.getElementById(id);
   const q$ = (id) => $('quiz-' + id);
-  // Typed questions only, and not those about a highlighted part (`show`).
-  const POOL = [...window.COURSE_QUESTIONS, ...window.VOCAB_QUESTIONS, ...window.ENTRANCE_QUESTIONS].filter((q) => q.type === 'text' && !q.show);
+  const PHONE = navigator.userAgentData?.mobile || /Mobi|iPhone|iPod/.test(navigator.userAgent)
+    || (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600);
+  if (PHONE) document.querySelector('[data-t="cards.intro"]').textContent = t('cards.introPhone');
+  // Typed questions only, and on a phone not those about a highlighted part
+  // (`show`). The rest (click the part, name it) are the viewer's.
+  const ALL = CATEGORIES.flatMap((c) => c.questions);
+  const POOL = ALL.filter((q) => q.type === 'text' && !(PHONE && q.show));
   const COUNTS = [10, 20, 50, 0];
-  const startForm = $('start-form'), quizEl = $('quiz'), doneEl = $('done');
+  const startForm = $('start-form'), quizEl = $('quiz'), doneEl = $('done'), browseEl = $('browse');
   const guessInput = q$('guess'), submitBtn = q$('submit');
   let deck = [], history = [], question = null, asked = 0, answered = false;
 
@@ -24,6 +32,24 @@
       [a[i], a[j]] = [a[j], a[i]];
     }
     return a;
+  }
+
+  // A quiz of n from `list`, from your saved results (js/stats.js): questions
+  // you haven't answered yet first, with those you last missed (or got only
+  // partly) mixed in as MISSED_SHARE of it, or more when the unseen run out;
+  // then the ones you got right, those you've got right least often first.
+  // Asked in random order.
+  const MISSED_SHARE = 0.3;
+  function buildDeck(list, n) {
+    const last = (q) => STATS.of(q.id).at(-1);
+    const rights = (q) => STATS.of(q.id).filter((s) => s === 1).length;
+    const unseen = shuffled(list.filter((q) => last(q) === undefined));
+    const missed = shuffled(list.filter((q) => last(q) < 1));
+    const known = shuffled(list.filter((q) => last(q) === 1)).sort((a, b) => rights(a) - rights(b));
+    const nMissed = Math.min(missed.length, Math.max(n - unseen.length, Math.round(n * MISSED_SHARE)));
+    const picked = [...missed.slice(0, nMissed), ...unseen.slice(0, n - nMissed)];
+    picked.push(...[...missed.slice(nMissed), ...known].slice(0, n - picked.length));
+    return shuffled(picked);
   }
 
   // Which questions: all of them, Coursework's, Vocab's, the Entrance Exam's, or
@@ -46,10 +72,51 @@
     label.append(input, span);
     return label;
   };
-  let which = 'all';
-  const pool = () => WHICH[which]();
+  // Coursework narrows to one chapter (COURSE_CHAPTERS), or all of them; the
+  // Entrance Exam is practised here or as a multiple-choice practice test
+  // (test.html), which Start then opens.
+  let which = 'all', chapter = 'all', mode = 'cards';
+  const CHAPTERS = Object.entries(COURSE_CHAPTERS).sort((a, b) => a[1] - b[1]).map(([topic]) => topic);
+  const pool = () => WHICH[which]().filter((q) => which !== 'coursework' || chapter === 'all' || q.topic === chapter);
+  const toTests = () => which === 'entrance' && mode === 'test';
+  function renderSub() {
+    const sub = { coursework: 'chapter', entrance: 'mode' }[which];
+    $('start-sub-set').hidden = !sub;
+    if (!sub) return;
+    $('start-sub-legend').textContent = t('cards.' + sub);
+    $('start-sub').classList.toggle('stack', sub === 'chapter');  // one chapter a line
+    const course = WHICH.coursework();
+    $('start-sub').replaceChildren(...(sub === 'chapter'
+      ? ['all', ...CHAPTERS].map((id) => {
+        const of = id === 'all' ? course : course.filter((q) => q.topic === id);
+        const label = choice('chapter', id, id === 'all' ? t('cards.chapter.all', { n: of.length })
+          : t('cards.chapter.one', { ch: COURSE_CHAPTERS[id], topic: t('quiz.topic.' + id), n: of.length }),
+          id === chapter);
+        label.querySelector('span').append(masteryBadge(of));
+        return label;
+      })
+      : ['cards', 'test'].map((id) => choice('mode', id,
+        t('cards.mode.' + id, { n: WHICH.entrance().length }), id === mode))));
+  }
+  // Mastery of a set of cards: the mean of each card's last score (js/stats.js),
+  // with cards not tried yet as 0, so it only reaches 100% once every card
+  // was last answered right. Red under 50%, amber under 80%, else green;
+  // grey before any card is tried.
+  function masteryBadge(list) {
+    const lasts = list.map((q) => STATS.of(q.id).at(-1));
+    const tried = lasts.filter((s) => s !== undefined).length;
+    const pct = Math.round((100 * lasts.reduce((a, s) => a + (s ?? 0), 0)) / list.length);
+    const level = !tried ? 'none' : pct >= 80 ? 'high' : pct >= 50 ? 'mid' : 'low';
+    const badge = Object.assign(document.createElement('b'), { className: 'mastery ' + level,
+      textContent: tried ? t('cards.mastery', { pct }) : t('cards.masteryNone') });
+    badge.title = t('cards.masteryTip', { tried, n: list.length });
+    return badge;
+  }
   function renderStart() {
-    if (!pool().length) which = 'all';
+    if (!WHICH[which]().length) which = 'all';
+    renderSub();
+    $('start-count-set').hidden = $('start-browse').hidden = toTests();
+    $('start-go').textContent = t(toTests() ? 'cards.toTests' : 'start.go');
     $('start-which').replaceChildren(...Object.entries(WHICH).map(([id, of]) => choice('which', id,
       t('cards.which.' + id, { n: of().length }), id === which, !of().length,
       id === 'all' ? '' : t('cards.which.' + id + '.tip'))));
@@ -62,19 +129,57 @@
   }
   renderStart();
   startForm.addEventListener('change', (e) => {
-    if (e.target.name === 'which') { which = e.target.value; renderStart(); }
+    const set = { which: (v) => { which = v; }, chapter: (v) => { chapter = v; }, mode: (v) => { mode = v; } };
+    if (set[e.target.name]) { set[e.target.name](e.target.value); renderStart(); }
   });
 
+  // The 3D body beside the card: the viewer in an iframe, made the first
+  // time it's opened. It opens by itself for a question with a highlighted
+  // part (`show`), and closes again after one unless the player opened it.
+  const bodyEl = $('cards-body'), bodyBtn = q$('body');
+  let frame = null, frameReady = false, bodyAuto = false;
+  bodyBtn.hidden = PHONE;
+  bodyBtn.title = t('cards.bodyTip');
+  function setBody(open, auto = false) {
+    bodyEl.hidden = !open;
+    bodyAuto = open && auto;
+    bodyBtn.textContent = t(open ? 'cards.bodyHide' : 'cards.bodyShow');
+    bodyBtn.setAttribute('aria-pressed', open);
+    if (open && !frame) {
+      frame = Object.assign(document.createElement('iframe'), { src: 'index.html?viewer&embed', title: t('cards.bodyTip') });
+      bodyEl.append(frame);
+    }
+    syncBody();
+  }
+  // Tell the viewer what to highlight: this question's part, or nothing.
+  let bodyShow = null;
+  function syncBody() {
+    if (frameReady && !bodyEl.hidden) frame.contentWindow.postMessage({ show: bodyShow }, '*');
+  }
+  window.addEventListener('message', (e) => {
+    if (frame && e.source === frame.contentWindow && e.data?.viewerReady) {
+      frameReady = true;
+      bodyEl.querySelector('.cards-body-loading').hidden = true;
+      syncBody();
+    }
+  });
+  bodyBtn.addEventListener('click', () => setBody(bodyEl.hidden));
+  setBody(false);
+
   function show(screen) {
+    if (screen !== 'quiz' && bodyAuto) setBody(false);
     if (screen === 'start') renderStart();
+    if (screen === 'browse') renderBrowse();
+    browseEl.hidden = screen !== 'browse';
     startForm.hidden = screen !== 'start';
     quizEl.hidden = screen !== 'quiz';
     doneEl.hidden = screen !== 'done';
   }
   startForm.addEventListener('submit', (e) => {
     e.preventDefault();
+    if (toTests()) { location.href = 'test.html'; return; }
     const count = Number(startForm.elements.count.value);
-    deck = shuffled(pool()).slice(0, count || pool().length);
+    deck = buildDeck(pool(), count || pool().length);
     history = [];
     asked = 0;
     show('quiz');
@@ -89,6 +194,10 @@
     q$('topic').textContent = t('quiz.topic.' + question.topic);
     q$('prompt').textContent = question.prompt;
     showFocus();
+    bodyShow = question.show ?? null;
+    if (!PHONE && question.show) setBody(true, bodyEl.hidden || bodyAuto);
+    else if (bodyAuto) setBody(false);
+    else syncBody();
     q$('result').hidden = q$('override').hidden = true;
     guessInput.value = '';
     guessInput.disabled = false;
@@ -105,12 +214,16 @@
     answered = true;
     const result = guess === null ? null : GRADE.grade(question, guess);
     const right = !!result?.right;
-    history.push({ question, right, given: guess && guess.trim(), answer: question.answer });
+    // Part of a list earns part of a point: one of two prefixes is half.
+    const score = right ? 1 : result?.credit ?? 0;
+    history.push({ question, right, score, given: guess && guess.trim(), answer: question.answer });
+    STATS.record(question.id, score);
     const verdict = q$('verdict');
-    verdict.className = 'quiz-verdict ' + (right ? 'right' : 'wrong');
+    verdict.className = 'quiz-verdict ' + (right ? 'right' : score ? 'partial' : 'wrong');
     verdict.textContent = !result ? t('quiz.textRevealed')
       : right ? t('quiz.textCorrect')
       : result.forbidden.length ? t('quiz.textForbidden', { words: result.forbidden.join(', ') })
+      : score ? t('quiz.textPartial', { n: result.missed.length, points: GRADE.points(score) })
       : t('quiz.textMissing', { n: result.missed.length });
     q$('keys').replaceChildren(...(result ? question.keys.map((idea, i) => {
       const li = document.createElement('li');
@@ -144,7 +257,8 @@
   guessInput.addEventListener('input', () => { submitBtn.disabled = !guessInput.value.trim(); });
   q$('reveal').addEventListener('click', () => { if (!answered) finish(null); });
   q$('override').addEventListener('click', () => {
-    Object.assign(history[history.length - 1], { right: true, overruled: true });
+    Object.assign(history[history.length - 1], { right: true, score: 1, overruled: true });
+    STATS.overrule(question.id);
     q$('verdict').className = 'quiz-verdict right';
     q$('verdict').textContent = t('quiz.textOverruled');
     q$('override').hidden = true;
@@ -162,26 +276,27 @@
   $('done-again').addEventListener('click', () => show('start'));
 
   function finishQuiz() {
-    const right = history.filter((h) => h.right).length, total = history.length;
-    $('done-score').textContent = t('done.score', { right, total, pct: Math.round((100 * right) / total) });
+    const right = GRADE.total(history), total = history.length;
+    $('done-score').textContent = t('done.score', { right: GRADE.points(right), total, pct: Math.round((100 * right) / total) });
     const topics = [...new Set(history.map((h) => h.question.topic))];
     $('done-topics').replaceChildren(...topics.map((topic) => {
       const of = history.filter((h) => h.question.topic === topic);
       const li = document.createElement('li');
       li.textContent = t('done.topic', {
-        topic: t('quiz.topic.' + topic), right: of.filter((h) => h.right).length, total: of.length });
+        topic: t('quiz.topic.' + topic), right: GRADE.points(GRADE.total(of)), total: of.length });
       return li;
     }));
     $('done-list').replaceChildren(...history.map((h, i) => {
       const li = document.createElement('li');
-      li.className = h.right ? 'right' : 'wrong';
+      li.className = h.right ? 'right' : h.score ? 'partial' : 'wrong';
       const prompt = document.createElement('p');
       prompt.className = 'done-prompt';
       prompt.textContent = t('done.number', { n: i + 1 }) + ' ' + h.question.prompt;
       const detail = document.createElement('p');
       detail.className = 'done-detail';
       detail.textContent = t(h.overruled ? 'done.overruled' : h.right ? 'done.rightText'
-        : h.given ? 'done.wrong' : 'done.revealed', { given: h.given, answer: h.answer });
+        : h.score ? 'done.partial' : h.given ? 'done.wrong' : 'done.revealed',
+        { given: h.given, answer: h.answer, points: GRADE.points(h.score) });
       li.append(prompt, detail);
       return li;
     }));
@@ -189,6 +304,82 @@
     $('done-again').focus();
   }
 
+  // Browse: every question of the chosen set with its answer, in bank
+  // order, narrowed by a filter on the words of the question, answer and
+  // topic, each with a focus toggle (and, on a computer, Show on body for
+  // one about a highlighted part).
+  const browseList = $('browse-list'), browseFilter = $('browse-filter');
+  const focusLabel = (btn, id) => {
+    const on = FOCUS.has(id);
+    btn.textContent = t(on ? 'quiz.unfocus' : 'quiz.focus');
+    btn.title = t(on ? 'quiz.unfocusTip' : 'quiz.focusTip');
+    btn.setAttribute('aria-pressed', on);
+  };
+  const el = (tag, className, text) => Object.assign(document.createElement(tag), { className, textContent: text ?? '' });
+  function renderBrowse() {
+    $('browse-title').textContent = which === 'coursework' && chapter !== 'all'
+      ? t('cards.chapter.one', { ch: COURSE_CHAPTERS[chapter], topic: t('quiz.topic.' + chapter), n: pool().length })
+      : t('cards.which.' + which, { n: pool().length });
+    browseList.replaceChildren(...pool().map((q) => {
+      const li = el('li', 'browse-item');
+      li.dataset.id = q.id;
+      li.dataset.text = GRADE.tokens([q.prompt, q.answer, t('quiz.topic.' + q.topic)].join(' ')).join(' ');
+      const head = el('div', 'quiz-head');
+      head.append(el('span', 'quiz-topic', t('quiz.topic.' + q.topic)), historyOf(q));
+      const tools = el('span', 'browse-tools');
+      if (!PHONE && q.show) {
+        const body = el('button', 'browse-body', t('browse.showBody'));
+        body.type = 'button';
+        body.addEventListener('click', () => { bodyShow = q.show; setBody(true, true); });
+        tools.append(body);
+      }
+      const star = el('button', 'quiz-focus');
+      star.type = 'button';
+      focusLabel(star, q.id);
+      star.addEventListener('click', () => { FOCUS.toggle(q.id); focusLabel(star, q.id); });
+      tools.append(star);
+      head.append(tools);
+      li.append(head, el('p', 'browse-prompt', q.prompt), el('p', 'browse-answer', q.answer));
+      if (q.explain) li.append(el('p', 'quiz-explain', q.explain));
+      const src = SOURCES[q.source], link = el('a', 'quiz-source', t('quiz.source', { title: src.title }));
+      const href = q.url ?? src.url;
+      if (href) Object.assign(link, { href, target: '_blank', rel: 'noopener' });
+      li.append(link);
+      return li;
+    }));
+    filterBrowse();
+  }
+  // Your past results on a card, oldest first: a dot each (green right,
+  // amber partly, red missed) and the points out of the tries.
+  function historyOf(q) {
+    const past = STATS.of(q.id);
+    const box = el('span', 'browse-history');
+    if (!past.length) { box.textContent = t('browse.never'); return box; }
+    box.append(...past.map((s) => el('span', 'dot ' + (s === 1 ? 'right' : s ? 'partial' : 'wrong'))),
+      el('span', 'browse-tally', t('browse.tally', { right: GRADE.points(past.reduce((a, b) => a + b, 0)), n: past.length })));
+    box.title = t('browse.historyTip');
+    return box;
+  }
+
+  // Every filter word must start a word of the card.
+  function filterBrowse() {
+    const want = GRADE.tokens(browseFilter.value);
+    let shown = 0;
+    for (const li of browseList.children) {
+      const words = ' ' + li.dataset.text;
+      li.hidden = !want.every((w) => words.includes(' ' + w));
+      shown += !li.hidden;
+    }
+    $('browse-count').textContent = t('browse.count', { n: shown, total: browseList.children.length });
+  }
+  browseFilter.addEventListener('input', filterBrowse);
+  $('start-browse').addEventListener('click', () => {
+    browseFilter.value = '';
+    show('browse');
+    browseFilter.focus();
+  });
+  $('browse-back').addEventListener('click', () => show('start'));
+
   // For tools/check.py. Not used by the page itself.
-  window.CARDS_DEBUG = { pool: POOL, question: () => question };
+  window.CARDS_DEBUG = { pool: POOL, question: () => question, frame: () => frame, deck: () => deck, buildDeck };
 })();

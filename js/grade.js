@@ -57,7 +57,9 @@ window.GRADE = (function () {
     return -1;
   }
 
-  // → { right, hit: [idea indexes found], missed: [idea indexes], forbidden: [words] }
+  // → { right, credit, hit: [idea indexes found], missed: [idea indexes], forbidden: [words] }
+  // credit is the share of the needed ideas found (half a point for one of
+  // two prefixes), 1 when right and 0 when a forbidden word appears.
   function grade(q, text) {
     const words = tokens(text);
     const hit = [], missed = [];
@@ -67,9 +69,16 @@ window.GRADE = (function () {
       if (ends.length) { hit.push(i); if (q.ordered) at = Math.min(...ends); } else missed.push(i);
     });
     const forbidden = (q.forbid ?? []).filter((k) => find(words, k) >= 0);
-    const right = hit.length >= (q.need ?? q.keys.length) && !forbidden.length;
-    return { right, hit, missed, forbidden };
+    const need = q.need ?? q.keys.length;
+    const right = hit.length >= need && !forbidden.length;
+    const credit = forbidden.length ? 0 : Math.min(1, hit.length / need);
+    return { right, credit, hit, missed, forbidden };
   }
 
-  return { grade, tokens, distance };
+  // A quiz's history entries each carry `score` (0 to 1): the total, and a
+  // number to show (7.5, 2.33).
+  const total = (list) => list.reduce((sum, h) => sum + h.score, 0);
+  const points = (n) => String(Math.round(n * 100) / 100);
+
+  return { grade, tokens, distance, total, points };
 })();

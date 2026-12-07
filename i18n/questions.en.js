@@ -3901,6 +3901,8 @@ window.ENTRANCE_QUESTIONS = [
 // Notecards_To_Include.md. Every question cites source `aaos`. Same fields
 // as ENTRANCE_QUESTIONS; topics are the book's chapters.
 const AAOS = 'aaos';
+// Each Coursework topic's chapter number, for the notecards' chapter choice.
+window.COURSE_CHAPTERS = { ems: 1, wellness: 2, terminology: 5 };
 window.COURSE_QUESTIONS = [
   // ---- Chapter 1: EMS systems ----
   { id: 'cw-steps', type: TEXT, topic: 'ems', source: AAOS,

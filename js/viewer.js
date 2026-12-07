@@ -260,6 +260,12 @@
   // One entry per answered question, for the overview at the end.
   let history = [], marked = [];
 
+  // An answered question, for the overview at the end and the saved
+  // results (js/stats.js).
+  function remember(entry) {
+    history.push(entry);
+    STATS.record(entry.question.id, entry.score);
+  }
   function mark(mesh, color) {
     mesh.material.color.setHex(color);
     marked.push(mesh);
@@ -510,7 +516,9 @@
     const wrong = picks.filter((m) => !allowed.has(m));
     const missed = ids.filter((id, i) => !required[i].some((m) => picks.includes(m)));
     const right = picks.length > 0 && !wrong.length && !missed.length;
-    history.push({ question, right, given: chosen && names(picks), answer: idNames(ids) });
+    // Some of several answers, with no wrong picks, earns part of a point.
+    const score = picks.length && !wrong.length ? (ids.length - missed.length) / ids.length : 0;
+    remember({ question, right, score, given: chosen && names(picks), answer: idNames(ids) });
 
     unhide(required.flat().filter((m) => m.userData.hidden));
     // A group found shows whole; one missed shows whole in orange.
@@ -522,7 +530,7 @@
     if (question.overlay) overlays[question.overlay].visible = true;
 
     const verdict = q$('verdict');
-    verdict.className = 'quiz-verdict ' + (right ? 'right' : 'wrong');
+    verdict.className = 'quiz-verdict ' + (right ? 'right' : score ? 'partial' : 'wrong');
     if (!question.answers) {
       const target = idNames(ids);
       verdict.textContent = right ? t('quiz.correct', { part: target })
@@ -536,6 +544,7 @@
       verdict.textContent = [
         missed.length ? t('quiz.missed', { parts: idNames(missed) }) : '',
         wrong.length ? t('quiz.notAnswer', { parts: names(wrong) }) : '',
+        score ? t('quiz.partialPoints', { points: GRADE.points(score) }) : '',
       ].join(' ').trim();
     }
     showResult(question);
@@ -572,7 +581,7 @@
     answered = true;
     const target = t('part.' + question.answer);
     const right = guess !== null && nameMatches(guess, question.answer);
-    history.push({ question, right, given: guess && guess.trim(), answer: target });
+    remember({ question, right, score: +right, given: guess && guess.trim(), answer: target });
     clearMarks();
     meshesOf(question.answer).forEach((m) => mark(m, right || guess === null ? RIGHT : WRONG));
     xray(true);
@@ -598,12 +607,15 @@
     answered = true;
     const result = guess === null ? null : GRADE.grade(question, guess);
     const right = !!result?.right;
-    history.push({ question, right, given: guess && guess.trim(), answer: question.answer });
+    // Part of a list earns part of a point: one of two prefixes is half.
+    const score = right ? 1 : result?.credit ?? 0;
+    remember({ question, right, score, given: guess && guess.trim(), answer: question.answer });
     const verdict = q$('verdict');
-    verdict.className = 'quiz-verdict ' + (right ? 'right' : 'wrong');
+    verdict.className = 'quiz-verdict ' + (right ? 'right' : score ? 'partial' : 'wrong');
     verdict.textContent = !result ? t('quiz.textRevealed')
       : right ? t('quiz.textCorrect')
       : result.forbidden.length ? t('quiz.textForbidden', { words: result.forbidden.join(', ') })
+      : score ? t('quiz.textPartial', { n: result.missed.length, points: GRADE.points(score) })
       : t('quiz.textMissing', { n: result.missed.length });
     q$('keys').replaceChildren(...(result ? question.keys.map((idea, i) => {
       const li = document.createElement('li');
@@ -618,8 +630,8 @@
     showResult(question);
   }
   q$('override').addEventListener('click', () => {
-    history[history.length - 1].right = true;
-    history[history.length - 1].overruled = true;
+    Object.assign(history[history.length - 1], { right: true, score: 1, overruled: true });
+    STATS.overrule(question.id);
     q$('verdict').className = 'quiz-verdict right';
     q$('verdict').textContent = t('quiz.textOverruled');
     q$('override').hidden = true;
@@ -793,22 +805,22 @@
   controlsEl.addEventListener('click', (e) => { if (e.target === controlsEl) closeControls(); });
 
   function finishQuiz() {
-    const right = history.filter((h) => h.right).length, total = history.length;
+    const right = GRADE.total(history), total = history.length;
     const pct = total ? Math.round((100 * right) / total) : 0;
     document.getElementById('done-title').textContent = t('done.title');
-    document.getElementById('done-score').textContent = t('done.score', { right, total, pct });
+    document.getElementById('done-score').textContent = t('done.score', { right: GRADE.points(right), total, pct });
     // Per-topic tally, then every question with the player's answer.
     const topics = [...new Set(history.map((h) => h.question.topic))];
     document.getElementById('done-topics').replaceChildren(...topics.map((topic) => {
       const of = history.filter((h) => h.question.topic === topic);
       const li = document.createElement('li');
       li.textContent = t('done.topic', {
-        topic: t('quiz.topic.' + topic), right: of.filter((h) => h.right).length, total: of.length });
+        topic: t('quiz.topic.' + topic), right: GRADE.points(GRADE.total(of)), total: of.length });
       return li;
     }));
     document.getElementById('done-list').replaceChildren(...history.map((h, i) => {
       const li = document.createElement('li');
-      li.className = h.right ? 'right' : 'wrong';
+      li.className = h.right ? 'right' : h.score ? 'partial' : 'wrong';
       const prompt = document.createElement('p');
       prompt.className = 'done-prompt';
       prompt.textContent = t('done.number', { n: i + 1 }) + ' ' + questionText(h.question);
@@ -817,6 +829,7 @@
       detail.textContent = h.overruled ? t('done.overruled', { given: h.given, answer: h.answer })
         : h.right && h.question.type === 'text' ? t('done.rightText', { given: h.given, answer: h.answer })
         : h.right ? t('done.right', { answer: h.answer })
+        : h.score ? t('done.partial', { given: h.given, answer: h.answer, points: GRADE.points(h.score) })
         : h.given ? t('done.wrong', { given: h.given, answer: h.answer })
         : t('done.revealed', { answer: h.answer });
       li.append(prompt, detail);
@@ -852,14 +865,47 @@
   resize();
 
   renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
-  showStart();
+
+  // Embedded beside the notecards (cards.html loads index.html?viewer&embed):
+  // just the body, no start screen or quiz. The notecards post { show }
+  // with each question: a part or group id (or a list) to highlight and
+  // frame, or null for the whole body.
+  function showPart(ids) {
+    select(null);
+    clearMarks();
+    unhideAll();
+    const list = [].concat(ids ?? []).flatMap(meshesOf);
+    const dir = new THREE.Vector3(0, 0, 1);
+    if (list.length) {
+      list.forEach((m) => mark(m, HIGHLIGHT));
+      xray(true);
+      const box = new THREE.Box3();
+      list.forEach((m) => box.expandByObject(m));
+      const size = box.getSize(new THREE.Vector3()).length();
+      controls.target.copy(box.getCenter(new THREE.Vector3()));
+      camera.position.copy(controls.target).addScaledVector(dir,
+        1.6 * Math.max(0.25, size) / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))));
+    } else {
+      controls.target.set(0, 0.9, 0);
+      camera.position.set(0, 1.0, 3.6);
+    }
+    controls.update();
+  }
+  if (new URLSearchParams(location.search).has('embed')) {
+    document.body.classList.add('embed');
+    explore();
+    window.addEventListener('message', (e) => {
+      if (e.source === parent && e.data && 'show' in e.data) showPart(e.data.show);
+    });
+    parent.postMessage({ viewerReady: true }, '*');
+  } else showStart();
 
   // For tools/check.py and tools/shot.py, which drive the page headless.
   // Not used by the app itself.
   window.ANATOMY_DEBUG = {
     THREE, renderer, camera, controls, nameKey, GRADE, structureKind, namePromptKey, MANY, settings,
     meshes: () => meshes, allMeshes, meshById: () => meshById, meshesOf, GROUPS,
-    showBody, explore, question: () => question, IMPACTS, showImpact,
+    showBody, explore, showPart, question: () => question, IMPACTS, showImpact,
     select: (id) => setSelection(meshesOf(id)),
     solo: (systems) => {
       unhideAll();

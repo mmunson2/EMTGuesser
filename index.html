@@ -5,13 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-t="title"></title>
 <script>
-  // Phones get the text-only notecards (cards.html): the 3D body (three.js
-  // and a 6 MB model) loads badly on them. index.html?viewer opens the
-  // viewer anyway.
-  window.PHONE = !new URLSearchParams(location.search).has('viewer')
-    && (navigator.userAgentData?.mobile || /Mobi|iPhone|iPod/.test(navigator.userAgent)
-      || (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600));
-  if (PHONE) location.replace('cards.html');
+  // Everyone lands on the notecards (cards.html), which ask the typed
+  // questions and open the 3D body beside a card when it's needed.
+  // index.html?viewer opens the full viewer (the click-the-body quizzes).
+  window.TO_CARDS = !new URLSearchParams(location.search).has('viewer');
+  if (TO_CARDS) location.replace('cards.html');
 </script>
 <link rel="stylesheet" href="css/styles.css">
 </head>
@@ -79,7 +77,10 @@
         <div class="choices" id="start-counts"></div>
       </fieldset>
       <div class="modal-actions">
-        <a class="cards-viewer" href="test.html" data-t="tests.link"></a>
+        <span class="start-links">
+          <a class="cards-viewer" href="cards.html" data-t="start.cards"></a>
+          <a class="cards-viewer" href="test.html" data-t="tests.link"></a>
+        </span>
         <button type="button" id="start-explore" data-t="start.explore"></button>
         <button type="submit" class="primary" id="start-go" data-t="start.go"></button>
       </div>
@@ -121,11 +122,11 @@
 </div>
 <script>
   // The viewer's scripts, run in this order. Added here rather than as
-  // tags, which the browser starts fetching before a phone is sent away.
-  if (!PHONE) for (const src of [
+  // tags, which the browser starts fetching before it is sent away.
+  if (!TO_CARDS) for (const src of [
     'https://unpkg.com/three@0.147.0/build/three.min.js',
     'https://unpkg.com/three@0.147.0/examples/js/controls/OrbitControls.js',
-    'i18n/en.js', 'i18n/vocab.en.js', 'i18n/questions.en.js', 'data/bodydata.js', 'js/grade.js', 'js/focus.js', 'js/viewer.js',
+    'i18n/en.js', 'i18n/vocab.en.js', 'i18n/questions.en.js', 'data/bodydata.js', 'js/grade.js', 'js/focus.js', 'js/stats.js', 'js/viewer.js',
   ]) document.body.append(Object.assign(document.createElement('script'), { src, async: false }));
 </script>
 </body>

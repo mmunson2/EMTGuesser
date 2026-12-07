@@ -11,24 +11,36 @@
   <h1 data-t="cards.title"></h1>
 </header>
 <main>
+<div class="cards-deck">
   <form class="modal-card" id="start-form">
     <p class="modal-intro" data-t="cards.intro"></p>
     <fieldset>
       <legend data-t="cards.which"></legend>
       <div class="choices" id="start-which"></div>
     </fieldset>
-    <fieldset>
+    <fieldset id="start-sub-set" hidden>
+      <legend id="start-sub-legend"></legend>
+      <div class="choices" id="start-sub"></div>
+    </fieldset>
+    <fieldset id="start-count-set">
       <legend data-t="start.count"></legend>
       <div class="choices" id="start-counts"></div>
     </fieldset>
     <div class="modal-actions">
-      <span class="start-links">
-        <a class="cards-viewer" href="test.html" data-t="tests.link"></a>
-        <a class="cards-viewer" href="index.html?viewer" data-t="cards.viewer"></a>
-      </span>
+      <button type="button" id="start-browse" data-t="browse.open" data-t-title="browse.openTip"></button>
       <button type="submit" class="primary" id="start-go" data-t="start.go"></button>
     </div>
   </form>
+  <section class="modal-card browse" id="browse" hidden>
+    <div class="browse-head">
+      <button type="button" class="browse-back" id="browse-back" data-t="browse.back"></button>
+      <h2 id="browse-title"></h2>
+    </div>
+    <input class="browse-filter" id="browse-filter" type="search" autocomplete="off" spellcheck="false"
+           data-t-placeholder="browse.filter" data-t-aria-label="browse.filter">
+    <p class="browse-count" id="browse-count"></p>
+    <ol class="browse-list" id="browse-list"></ol>
+  </section>
   <section class="quiz" id="quiz" hidden>
     <div class="quiz-head">
       <span class="quiz-topic" id="quiz-topic"></span>
@@ -49,6 +61,7 @@
     </div>
     <div class="quiz-actions">
       <button type="button" id="quiz-quit" class="quiz-quit" data-t="quiz.quit"></button>
+      <button type="button" id="quiz-body" class="quiz-body" aria-pressed="false" hidden></button>
       <button type="button" id="quiz-focus" class="quiz-focus" aria-pressed="false"></button>
       <button type="button" id="quiz-override" data-t="quiz.override"
               data-t-title="quiz.overrideTip" hidden></button>
@@ -66,12 +79,17 @@
       <button type="button" class="primary" id="done-again" data-t="done.again"></button>
     </div>
   </section>
+</div>
+<aside class="cards-body" id="cards-body" hidden>
+  <p class="cards-body-loading" data-t="cards.bodyLoading"></p>
+</aside>
 </main>
 <script src="i18n/en.js"></script>
 <script src="i18n/vocab.en.js"></script>
 <script src="i18n/questions.en.js"></script>
 <script src="js/grade.js"></script>
 <script src="js/focus.js"></script>
+<script src="js/stats.js"></script>
 <script src="js/cards.js"></script>
 </body>
 </html>

@@ -40,6 +40,7 @@ footer { padding: .3rem 1rem; font-size: 11px; color: #6b7079;
 .quiz-verdict { margin: 0 0 .3rem; font-weight: 600; }
 .quiz-verdict.right { color: #4cd38a; }
 .quiz-verdict.wrong { color: #ff6b6b; }
+.quiz-verdict.partial { color: #ffb340; }
 .quiz-clue { margin: 0 0 .3rem; color: #c9c6bf; font-style: italic; }
 .quiz-keys { display: flex; flex-wrap: wrap; gap: .3rem; list-style: none; margin: 0 0 .4rem; padding: 0; }
 .quiz-keys[hidden] { display: none; }
@@ -81,6 +82,14 @@ body:has(#done:not([hidden])) .body-toggle { z-index: 9; }
 .modal-card legend { padding: 0; margin-bottom: .4rem; font-size: 12px; color: #8a8f98;
   text-transform: uppercase; letter-spacing: .05em; }
 .choices { display: flex; flex-wrap: wrap; gap: .4rem; }
+.choices.stack { flex-direction: column; align-items: flex-start; }
+/* Mastery badge on a chapter choice (cards.html). */
+.mastery { display: inline-block; margin-left: .5rem; padding: 0 .4rem; border-radius: 3px; font-size: 12px;
+  font-weight: 600; color: #0d1014; background: #6b7079; }
+.mastery.low { background: #ff6b6b; }
+.mastery.mid { background: #ffb340; }
+.mastery.high { background: #4cd38a; }
+.choice input:checked + span .mastery { box-shadow: 0 0 0 1px #0d1014; }
 .choice input { position: absolute; opacity: 0; pointer-events: none; }
 .choice span { display: inline-block; padding: .3rem .8rem; border: 1px solid #3a3e46; border-radius: 4px;
   background: #23262c; cursor: pointer; }
@@ -98,6 +107,8 @@ body:has(#done:not([hidden])) .body-toggle { z-index: 9; }
 .done-prompt { margin: 0; color: #c9c6bf; font-size: 13px; }
 .done-detail { margin: .15rem 0 0; font-size: 13px; font-weight: 600; color: #ff6b6b; }
 .done-list li.right .done-detail { color: #4cd38a; }
+.done-list li.partial { border-left-color: #ffb340; }
+.done-list li.partial .done-detail { color: #ffb340; }
 .modal-actions { display: flex; justify-content: flex-end; gap: .5rem; }
 .modal-actions button { font: inherit; color: inherit; background: #23262c; border: 1px solid #3a3e46;
   border-radius: 4px; padding: .4rem 1rem; cursor: pointer; }
@@ -109,9 +120,21 @@ body:has(#done:not([hidden])) .body-toggle { z-index: 9; }
 .controls-list dt { margin: 0; font-weight: 600; color: #e8e6e1; }
 .controls-list dd { margin: 0; color: #a9aeb6; }
 
-/* Notecards (cards.html, for phones): one column, no 3D stage. */
+/* Notecards (cards.html): one column, with the 3D body (an iframe of the
+   viewer) beside it on a computer when it's open. */
 .cards { height: auto; min-height: 100%; }
-.cards main { display: block; padding: 1rem; }
+.cards main { display: flex; gap: 1rem; align-items: flex-start; padding: 1rem; }
+.cards-deck { flex: 1 1 0; min-width: 0; }
+.cards-body { flex: 1.3 1 0; position: sticky; top: 1rem; height: calc(100vh - 5.5rem); min-height: 360px;
+  display: grid; border: 1px solid #2f333b; border-radius: 10px; overflow: hidden; background: #14161a; }
+.cards-body[hidden] { display: none; }
+.cards-body > * { grid-area: 1 / 1; }
+.cards-body iframe { width: 100%; height: 100%; border: 0; }
+.cards-body-loading { place-self: center; color: #8a8f98; }
+.quiz-actions .quiz-body[aria-pressed="true"] { color: #36c2ff; border-color: #2a6a8a; }
+/* The viewer inside the notecards: just the body. */
+.embed .bar, .embed .systems, .embed .new-quiz, .embed .modal { display: none; }
+.embed footer { font-size: 10px; padding: .2rem .6rem; }
 .cards .modal-card, .cards .quiz { position: static; width: auto; max-width: 560px; max-height: none;
   margin: 0 auto; box-shadow: none; }
 .cards .done-list { max-height: none; }
@@ -120,7 +143,34 @@ body:has(#done:not([hidden])) .body-toggle { z-index: 9; }
 .cards .choice input:disabled + span { opacity: .4; cursor: default; }
 .cards-viewer { margin-right: auto; align-self: center; font-size: 13px; color: #6fb7e6; }
 .start-links { margin-right: auto; align-self: center; display: flex; flex-direction: column; gap: .3rem; }
-.start-links .cards-viewer { margin: 0; }
+.start-links .cards-viewer { margin: 0; align-self: flex-start; }
+
+/* Browse (cards.html): every card with its answer, in one scrolling list. */
+.cards .browse { max-width: 720px; }
+.browse-head { display: flex; align-items: center; gap: .6rem; }
+.browse-head h2 { font-size: 1.2rem; margin: 0; }
+.browse-back { font: inherit; color: #8a8f98; background: none; border: 0; padding: .2rem 0; cursor: pointer; }
+.browse-back:hover { color: #e8e6e1; }
+.browse-filter { width: 100%; margin: .8rem 0 .3rem; font: inherit; font-size: 16px; color: inherit;
+  background: #101215; border: 1px solid #3a3e46; border-radius: 4px; padding: .4rem .6rem; }
+.browse-filter:focus { outline: none; border-color: #36c2ff; }
+.browse-count { margin: 0 0 .6rem; font-size: 12px; color: #8a8f98; }
+.browse-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: .6rem; }
+.browse-item { border: 1px solid #2f333b; border-radius: 8px; padding: .6rem .8rem; }
+.browse-item[hidden] { display: none; }
+.browse-tools { margin-left: auto; display: flex; gap: .3rem; }
+.browse-tools button { font: inherit; font-size: 12px; text-transform: none; letter-spacing: 0; color: inherit;
+  background: #23262c; border: 1px solid #3a3e46; border-radius: 4px; padding: .1rem .5rem; cursor: pointer; }
+.browse-tools .quiz-focus[aria-pressed="true"] { color: #f5c542; border-color: #7a6524; }
+.browse-history { display: flex; align-items: center; gap: 3px; margin-left: .6rem;
+  text-transform: none; letter-spacing: 0; }
+.browse-history .dot { width: 8px; height: 8px; border-radius: 50%; background: #ff6b6b; }
+.browse-history .dot.right { background: #4cd38a; }
+.browse-history .dot.partial { background: #ffb340; }
+.browse-tally { margin-left: .3rem; }
+.browse-prompt { margin: .35rem 0 .25rem; font-weight: 600; }
+.browse-answer { margin: 0 0 .25rem; color: #4cd38a; }
+.browse-item .quiz-explain { font-size: 13px; }
 
 /* Practice tests (test.html): the whole test on one page, marked on submit. */
 .cards .test { max-width: 720px; }
