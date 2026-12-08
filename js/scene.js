@@ -15,7 +15,8 @@
  * colours. With prefers-reduced-motion the ambulance stays parked.
  *
  * window.EMT_SCENE: drive(), cruise(), setArt(name, canvas, w, h) for the pixel
- * editor, show(name) to bring a sprite into view, draw().
+ * editor, show(name) to bring a sprite into view, draw(); arrive(), fly(),
+ * changeNext(), rescueAt(t), reactAt(t) for tests and screenshots.
  */
 (function () {
   'use strict';
@@ -136,6 +137,7 @@
   var POLE_EVERY = 90;           // power poles in the country
   var CAR_GAP = [16, 120];       // art px between parked cars ...
   var DOOR_CLEAR = 24;           // ... none this near a door
+  var PAD_HELI_SHARE = 0.35;     // a hospital's helipad has a helicopter parked on it this often
   function kinds(role) {
     return Object.keys(SCENE.sprites).filter(function (n) {
       return SCENE.sprites[n].role === role && SCENE.sprites[n].weight > 0;
@@ -156,11 +158,16 @@
   function w(name) { return SCENE.sprites[name].w; }
   function settle(kind, from, rnd) {
     var s = street, want = from + between(rnd, ZONE_LEN[kind]), x = from + 8, last = '';
-    var careAt = 1 + Math.floor(rnd() * 3), n = 0, doors = [];     // every town has a clinic, every city a hospital
+    var careAt = 1 + Math.floor(rnd() * 3), n = 0, doors = [], bays = [];   // every town has a clinic, every city a hospital
     while (true) {
       var name = n++ === careAt ? (kind === 'city' ? 'hospital' : 'clinic') : pick(kinds(kind), rnd, last);
       if (x + w(name) > want && x > from + 8) break;
-      s.buildings.push({ name: name, x: x });
+      var b = { name: name, x: x };
+      if (name === 'hospital') {             // a helicopter on the roof, an ambulance in the bay
+        b.heli = hash(x * 7 + 3) < PAD_HELI_SHARE; b.bay = true; b.amb = null;   // some pads stand empty
+        bays.push(x + BAY_AT);
+      }
+      s.buildings.push(b);
       if (SCENE.sprites[name].door != null) doors.push(x + SCENE.sprites[name].door);
       last = name;
       x += w(name);
@@ -184,6 +191,7 @@
       if (cx + w(car) > to) break;
       var cw = w(car);                                   // no parking in front of a door: the crew's way in
       if (doors.some(function (d) { return cx < d + DOOR_CLEAR && cx + cw > d - DOOR_CLEAR; })) continue;
+      if (bays.some(function (bx) { return cx < bx + w('ambulance') + 8 && cx + cw > bx - 8; })) continue;
       s.cars.push({ name: car, x: cx });
       cx += w(car);
     }
@@ -220,33 +228,77 @@
     return list.filter(function (p) { return p.x < to && p.x + w(p.name) > from; });
   }
 
-  // ------------------------------------------------------------ the ambulance
-  /* Three modes. `cruise` (no quiz running): it drives on at CRUISE.
-   * `trip`: an answered card (drive) sends it to its next stop - a pickup
-   * at a house door or a car wreck when it's empty, a drop-off at the next
-   * hospital or clinic when it has a patient - speeding up to VMAX and
-   * braking to stop with its rear doors there. `scene`: stopped, the
-   * street still, while the rescue loops (drawRescue) until the next
-   * answer sends it on. */
-  var dist = 0;                  // art px driven (fractional) ...
+  // ------------------------------------------------------------ the vehicles
+  /* Two vehicles, one at a time (`veh`): the ambulance on the road or the
+   * helicopter in the air. Three modes. `cruise` (no quiz running): on at
+   * CRUISE (the helicopter climbs first). `trip`: an answered card (drive)
+   * sends it to its next stop - the ambulance to a pickup at a house door
+   * or a car wreck when it's empty, a drop-off at the next hospital or
+   * clinic when it has a patient; the helicopter to a wreck out in the
+   * country, then the helipad on the next hospital's roof - speeding up to
+   * VMAX and braking to stop with its rear doors (side door) there. The
+   * helicopter lifts, climbs to ALT, flies, and settles straight down; the
+   * camera rises with it (CAM_K), so the street drops away below and more
+   * of the mountains and the sunset show. `scene`: stopped, the street
+   * still, while the rescue loops (drawRescue) until the next answer sends
+   * it on.
+   *
+   * Changing vehicles happens at a hospital, after a drop-off: every
+   * hospital has a helicopter on its roof and an ambulance in its bay. Once
+   * the ambulance has made `need` drop-offs (AMB_RUNS) and stops at a
+   * hospital, the crew takes the roof's helicopter: our ambulance stays
+   * parked at the door and the camera pans up to the roof (`switch`, PAN_MS).
+   * After HELI_RUNS drop-offs on a roof, the helicopter is left on its pad
+   * and the camera comes down to the bay's ambulance, which pulls out. The
+   * hospital the helicopter flies to has its own helicopter out (an empty
+   * pad), so there's room to land. */
+  var dist = 0;                  // art px along the street of the camera, = the vehicle's left edge ...
   var pos = 0;                   // ... rounded: the street's offset
   var v = CRUISE;                // art px a second now
   var mode = 'cruise', trip = null, rescue = null, loaded = false;
+  var veh = 'amb';               // 'amb', 'heli', or 'none' while switching
+  var alt = 0;                   // the helicopter's skids, art px above the near lane
+  var lift0 = 0;                 // its altitude at take-off
+  var spin = 0, rotorPhase = 0;  // the rotor's speed (0..1), and how far round
+  var pull = null;               // the ambulance pulling out of the bay: { x0 }
+  var sw = null;                 // a vehicle change under way
+  var runs = 0, need = 1;        // drop-offs made in this vehicle; how many before changing
   var last = 0, drawn = '';
   var ACCEL = 45, DECEL = 50, VMAX = 150;   // art px/s², art px/s
   var TRIP_MIN = 220;            // art px to the next stop at least ...
   var HOUSE_REACH = 700;         // ... a house pickup only this near, else a wreck
   var HOUSE_SHARE = 0.55;        // a pickup is at a house this often, when one is near
   var STOP_PAST = 14;            // art px the ambulance's rear stops past a door or wreck
-  /** The next stop from here: { kind, to (where the rear stops), at: { x, lane } }. */
+  var BAY_AT = 2;                // a hospital's bay ambulance, art px from its left edge (far lane)
+  var AMB_RUNS = [1, 2], HELI_RUNS = [1, 2];   // drop-offs before changing vehicles at a hospital
+  var PAN_MS = 1600;             // the camera's move from one vehicle to the other
+  var ALT = 150;                 // the helicopter's cruising height, clear of the towers
+  var CAM_K = 0.75;              // the camera rises this much per art px it climbs
+  var CLIMB = 60, DESCEND = 60;  // art px/s up and down
+  var HVMAX = 230, HACCEL = 60;  // the helicopter's top speed and acceleration
+  var LIFT_CLEAR = 24;           // it climbs this high before moving off
+  var HELI_MIN = 420;            // art px to a helicopter's wreck at least
+  var SPIN_UP = 0.8, IDLE = 0.45;   // rotor speed per s spinning up; on the ground with the crew out
+  var PULL_LEN = 60;             // art px the bay's ambulance takes to reach the near lane
+  var HELI = SCENE.sprites.helicopter || { w: 56, h: 22, skid: 36, door: 30 };
+  function nearFoot(base) { return base + SIDEWALK + CURB + FAR_LANE + 1 + NEAR_LANE - 2; }
+  /** Altitude of a hospital's helipad above the near lane. */
+  function padAlt(b) {
+    var sp = SCENE.sprites[b.name];
+    return SIDEWALK + CURB + FAR_LANE + 1 + NEAR_LANE - 2 + sp.h - sp.pad_top;
+  }
+  function viewEdge() { return dist - ambX() + Math.ceil(window.innerWidth / S) + 12; }
+  function between2(r) { return r[0] + Math.floor(Math.random() * (r[1] - r[0] + 1)); }
+  /** The next stop from here: { kind, to (where the rear stops), at: { x, lane }, b?, land? }. */
   function planStop() {
     dealTo(dist + 9000);
+    if (veh === 'heli') return planFlight();
     var ahead = function (b) { return b.x + SCENE.sprites[b.name].door + STOP_PAST - dist >= TRIP_MIN; };
     if (loaded) {
       var care = street.buildings.filter(function (b) { return (b.name === 'hospital' || b.name === 'clinic') && ahead(b); })[0];
       if (care) {
         var door = care.x + SCENE.sprites[care.name].door;
-        return { kind: 'dropoff', to: door + STOP_PAST, at: { x: door, lane: 'door' } };
+        return { kind: 'dropoff', to: door + STOP_PAST, at: { x: door, lane: 'door' }, b: care };
       }
     }
     var houses = street.buildings.filter(function (b) {
@@ -257,31 +309,97 @@
       return { kind: 'house', to: hd + STOP_PAST, at: { x: hd, lane: 'door' } };
     }
     // A wreck appears just past the right of the screen, never in view.
-    var edge = dist - ambX() + Math.ceil(window.innerWidth / S) + 12;
-    var wx = Math.round(Math.max(dist + TRIP_MIN, edge) + Math.random() * 120), ww = w('wreck');
+    var wx = Math.round(Math.max(dist + TRIP_MIN, viewEdge()) + Math.random() * 120), ww = w('wreck');
     street.wrecks.push({ name: 'wreck', x: wx });
     return { kind: 'wreck', to: wx + ww + STOP_PAST, at: { x: wx + Math.round(ww / 2), lane: 'wreck' } };
   }
+  /** The helicopter's next stop: with a patient, the helipad of the next
+   * hospital out of sight (its own helicopter is out); else a wreck out in
+   * the open country. */
+  function planFlight() {
+    var from = Math.max(dist + TRIP_MIN, viewEdge() + HELI.w);
+    if (loaded) {
+      for (var reach = 9000; reach < 80000; reach *= 2) {
+        dealTo(dist + reach);
+        var b = street.buildings.filter(function (h) {
+          return h.name === 'hospital' && h.x + SCENE.sprites.hospital.pad - HELI.skid >= from;
+        })[0];
+        if (b) {
+          var hs = SCENE.sprites.hospital;
+          b.heli = false;
+          return { kind: 'dropoff', to: b.x + hs.pad - HELI.skid, land: padAlt(b), b: b,
+            at: { x: b.x + hs.roof_door, lane: 'roof', foot: hs.h - hs.roof } };
+        }
+      }
+    }
+    var x0 = Math.max(dist + HELI_MIN, viewEdge() + 30), ww = w('wreck'), wx = null;
+    for (var i = 0; wx === null; i++) {
+      dealTo(x0 + 2000 * (i + 1));
+      street.zones.forEach(function (z) {
+        if (wx !== null || z.kind !== 'country' || z.to - 180 < Math.max(x0, z.from + 60)) return;
+        var lo = Math.max(x0, z.from + 60), room = z.to - 180 - lo;   // well out of town, landing included
+        wx = Math.round(lo + Math.random() * Math.min(240, room));
+      });
+    }
+    street.wrecks.push({ name: 'wreck', x: wx });
+    return { kind: 'wreck', to: wx + ww + 18 - HELI.door, land: 0,
+      at: { x: wx + Math.round(ww / 2), lane: 'wreck' } };
+  }
   /** Leaves a rescue: a pickup puts a patient on board, a drop-off takes them off. */
   function leave() {
-    if (mode === 'scene' && rescue) loaded = rescue.kind !== 'dropoff';
+    if (mode === 'scene' && rescue) {
+      loaded = rescue.kind !== 'dropoff';
+      if (!loaded) runs++;
+    }
     rescue = null;
   }
   function depart() {
-    if (!MOTION || mode === 'trip') return;
+    if (!MOTION || mode === 'trip' || mode === 'switch') return;
+    var b = mode === 'scene' && rescue && rescue.kind === 'dropoff' && rescue.b;
     leave();
+    if (b && b.name === 'hospital' && runs >= need && (veh === 'amb' ? b.heli : b.bay)) { startSwitch(b); return; }
+    lift0 = alt;
     trip = planStop();
     mode = 'trip';
   }
-  function cruiseOn() { leave(); trip = null; mode = 'cruise'; }
+  function cruiseOn() {
+    if (mode === 'switch') { sw.then = 'cruise'; return; }
+    leave(); trip = null; mode = 'cruise'; lift0 = alt;
+  }
   function arrive(now) {
     dist = trip.to; pos = Math.round(dist); v = 0;
-    rescue = { kind: trip.kind, at: trip.at, rear: trip.to, t0: now };
+    if (veh === 'heli') alt = trip.land;
+    rescue = { kind: trip.kind, at: trip.at, rear: trip.to, b: trip.b, t0: now };
     trip = null; mode = 'scene';
   }
-  function tick(now) {
-    var dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
-    last = now;
+  /** At a hospital: leave this vehicle there and take the other. */
+  function startSwitch(b) {
+    sw = { b: b, t0: performance.now(), from: dist, cam0: camAlt() };
+    if (veh === 'amb') {
+      b.amb = dist;                                   // ours stays parked at the door
+      sw.to = 'heli'; sw.x = b.x + SCENE.sprites.hospital.pad - HELI.skid; sw.cam1 = padAlt(b);
+    } else {
+      b.heli = true;                                  // ours stays on the pad
+      sw.to = 'amb'; sw.x = b.x + BAY_AT; sw.cam1 = 0;
+    }
+    sw.cam = sw.cam0;
+    veh = 'none'; mode = 'switch'; trip = null;
+  }
+  function endSwitch() {
+    var b = sw.b;
+    dist = sw.x; pos = Math.round(dist); v = 0;
+    if (sw.to === 'heli') { b.heli = false; veh = 'heli'; alt = sw.cam1; spin = 0; need = between2(HELI_RUNS); }
+    else { b.bay = false; veh = 'amb'; alt = 0; pull = { x0: dist }; need = between2(AMB_RUNS); }
+    runs = 0; lift0 = alt;
+    var then = sw.then;
+    sw = null;
+    if (then === 'cruise') { mode = 'cruise'; return; }
+    trip = planStop(); mode = 'trip';
+  }
+  /** How high the camera is (art px, like alt). */
+  function camAlt() { return mode === 'switch' ? sw.cam : veh === 'heli' ? alt : 0; }
+  function ease2(t) { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }
+  function driveStep(dt, now) {
     if (mode === 'cruise') {
       v = v < CRUISE ? Math.min(CRUISE, v + ACCEL * dt) : Math.max(CRUISE, v - DECEL * dt);
       dist += v * dt;
@@ -291,11 +409,49 @@
       dist += Math.max(v, 3) * dt;
       if (dist >= trip.to - 0.25) arrive(now);
     }
+    if (pull && dist - pull.x0 > PULL_LEN) pull = null;
+  }
+  function flyStep(dt, now) {
+    if (mode === 'scene') { spin += (IDLE - spin) * Math.min(1, dt * 2); return; }
+    spin = Math.min(1, spin + SPIN_UP * dt);
+    var rem = trip ? trip.to - dist : Infinity;
+    if (trip && rem <= 0.25) {                        // over the spot: settle straight down
+      dist = trip.to; v = 0;
+      var gap = alt - trip.land;
+      alt -= Math.max(6, Math.min(DESCEND, gap * 1.5)) * dt;
+      if (alt <= trip.land + 0.2) arrive(now);
+      return;
+    }
+    if (spin < 0.7) return;                           // the rotor gets up to speed first
+    alt = Math.min(ALT, alt + CLIMB * dt);
+    if (alt < Math.min(ALT, lift0 + LIFT_CLEAR)) return;
+    if (trip) {
+      var top = Math.min(HVMAX, Math.sqrt(2 * DECEL * Math.max(0, rem)));
+      v = v < top ? Math.min(top, v + HACCEL * dt) : top;
+      dist = Math.min(trip.to, dist + Math.max(v, 3) * dt);
+    } else {
+      v = v < CRUISE ? Math.min(CRUISE, v + HACCEL * dt) : Math.max(CRUISE, v - DECEL * dt);
+      dist += v * dt;
+    }
+  }
+  function tick(now) {
+    var dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
+    last = now;
+    if (mode === 'switch') {
+      var k = ease2((now - sw.t0) / PAN_MS);
+      dist = sw.from + (sw.x - sw.from) * k;
+      sw.cam = sw.cam0 + (sw.cam1 - sw.cam0) * k;
+      if (k >= 1) endSwitch();
+    } else if (veh === 'heli') flyStep(dt, now);
+    else driveStep(dt, now);
+    if (veh !== 'heli') spin = Math.max(0, spin - dt * 0.5);
+    rotorPhase += dt * 24 * spin;
     pos = Math.round(dist);
     // Redraw only when something on screen changed: the street moves in
-    // device pixels, not whole art pixels, so it glides; a rescue animates.
+    // device pixels, not whole art pixels, so it glides; a rescue, the
+    // rotor and a vehicle change animate.
     var key = Math.round(dist * S * (window.devicePixelRatio || 1)) + ':' + Math.floor(now / FLASH_MS) % 2 +
-      (mode === 'scene' || fx ? ':' + Math.floor(now / 40) : '');
+      (mode === 'scene' || mode === 'switch' || fx || veh === 'heli' ? ':' + Math.floor(now / 40) : '');
     if (key !== drawn) { drawn = key; draw(now); }
     requestAnimationFrame(tick);
   }
@@ -339,17 +495,23 @@
     c.imageSmoothingEnabled = false;
     var rows = Math.ceil(vh / S), cols = Math.ceil(vw / S);
     var base = rows - GROUND;                              // art row the buildings stand on
-    var horizon = base * S;
+    // The camera's height: each layer drops by its share of it, the street
+    // most, the sky least, so more of the mountains and the sun show.
+    var cam = camAlt() * CAM_K;
+    function lift(share) { c.setTransform(dpr, 0, 0, dpr, 0, Math.round(cam * share * S * dpr)); }
+    var horizon = (base + cam * 0.3) * S;
     ox = (ambX() - dist) * S;
     var left = Math.floor(dist) - ambX() - 1, right = left + cols + 2;
     dealTo(right + 200);
 
     // Sky: night purple at the top through magenta to sunset at the horizon.
     var bandH = Math.max(S, Math.ceil(horizon / SKY_BANDS / S) * S);
-    for (var bi = 0; bi * bandH < horizon; bi++) {
+    for (var bi = 0; bi * bandH < vh; bi++) {
       c.fillStyle = ramp(c, SKY, Math.pow(bi * bandH / horizon, 1.3));
       c.fillRect(0, bi * bandH, vw, bandH);
     }
+    horizon = base * S;
+    lift(0.05);
     var loop = vw + 400;
     skyBits.stars.forEach(function (st) {
       var x = ((st.u * loop - dist * S * 0.02) % loop + loop) % loop - 200;
@@ -359,6 +521,7 @@
 
     // The sun: a big disc low over the mountains, yellow to magenta, its
     // lower half cut into slices that thicken towards the horizon.
+    lift(0.25);
     var r = Math.max(16, Math.min(42, Math.round(rows * 0.14)));
     var scx = Math.round(cols * 0.62), scy = base - Math.round(r * 1.1);
     for (var dy = -r; dy < r; dy++) {
@@ -371,6 +534,7 @@
       c.fillStyle = ramp(c, SUN, k);
       c.fillRect((scx - half) * S, (scy + dy) * S, half * 2 * S, S);
     }
+    lift(0.1);
     skyBits.clouds.forEach(function (cl) {
       var a = art[cl.name], x = ((cl.u * loop - dist * S * cl.depth) % loop + loop) % loop - 200;
       c.drawImage(a, snap(x), Math.round(cl.v * (horizon - 60) / S) * S, a.width * S, a.height * S);
@@ -379,12 +543,14 @@
     // Mountains: two ranges with neon ridge lines, then the skyline.
     // Each range's shape is fixed to its own columns and slides as a
     // whole (sub-pixel, in device px), so its edges never shimmer.
-    function range(colours, seed, lift, depth) {
+    // Each fills down past the bottom, for when the camera is up.
+    function range(colours, seed, rise, depth) {
+      lift(depth * 3 + 0.2);
       var off = dist * depth, u0 = Math.floor(off), shift = snap(-(off - u0) * S);
       for (var x = 0; x <= cols + 1; x++) {
-        var h = Math.round(peaks(u0 + x, seed) + lift), sx = x * S + shift;
+        var h = Math.round(peaks(u0 + x, seed) + rise), sx = x * S + shift;
         c.fillStyle = colours[0];
-        c.fillRect(sx, (base - h) * S, S + 1, h * S);
+        c.fillRect(sx, (base - h) * S, S + 1, h * S + vh);
         c.fillStyle = colours[1];
         c.fillRect(sx, (base - h) * S, S + 1, S);
       }
@@ -393,6 +559,7 @@
     range(NEAR_PEAKS, 1.1, 20, 0.15);
     (function skyline() {
       var depth = 0.3, off = dist * depth, rnd, x;
+      lift(0.75);
       for (var bx = Math.floor((off - 40) / 12) * 12; bx < off + cols + 40; bx += 12) {
         rnd = seededRandom('tower' + bx);
         var tw = 6 + Math.floor(rnd() * 10), th = 14 + Math.floor(rnd() * 34), sx = bx + Math.floor(rnd() * 6);
@@ -402,7 +569,7 @@
           zoneAt(Math.round(bx / depth) + SKYLINE_REACH).kind === 'city' || zoneAt(Math.max(0, Math.round(bx / depth) - SKYLINE_REACH)).kind === 'city';
         if (!near) continue;                              // the skyline stands only round a city
         c.fillStyle = SKYLINE;
-        c.fillRect(px0, (base - th) * S, tw * S, th * S);
+        c.fillRect(px0, (base - th) * S, tw * S, th * S + vh);
         var lit = SKYLINE_LIGHTS[Math.floor(rnd() * SKYLINE_LIGHTS.length)];
         c.fillStyle = lit;
         c.fillRect(px0, (base - th) * S, tw * S, S);       // a neon roofline
@@ -412,8 +579,17 @@
       }
     })();
 
-    // Buildings on the sidewalk's back edge.
-    inView(street.buildings, left, right).forEach(function (p) { put(p.name, p.x, base); });
+    // Buildings on the sidewalk's back edge, helicopters on hospital roofs.
+    lift(1);
+    var hospitals = [];
+    inView(street.buildings, left - 40, right + 40).forEach(function (p) {
+      put(p.name, p.x, base);
+      if (p.name === 'hospital') hospitals.push(p);
+    });
+    var hs = SCENE.sprites.hospital;
+    hospitals.forEach(function (p) {
+      if (p.heli) drawHeli(p.x + hs.pad - HELI.skid, base - hs.h + hs.pad_top, now, true);
+    });
 
     // Sidewalk, curb, road (far lane, a dashed centre line, near lane),
     // curb, each edged in neon; then the shore.
@@ -504,21 +680,64 @@
     });
     wrecks.forEach(function (wk) { put('wreck', wk.x, road + FAR_LANE); smoke(wk, road + FAR_LANE, now); });
 
-    // The ambulance in the near lane: wheels turning with the distance,
-    // the body bobbing and the beacons flashing.
-    var amb = SCENE.sprites.ambulance;
-    var frame = !MOTION ? 'ambulance' : Math.floor(now / FLASH_MS) % 2 ? 'ambulance_flash2' : 'ambulance_flash1';
-    var wheelR = 5, foot = road + FAR_LANE + 1 + NEAR_LANE - 2;
-    var axle = foot - wheelR - 1, bob = MOTION && v > 0 && ((dist / BUMP_EVERY) % 1) < BUMP ? 1 : 0;
-    var ax = ambX(), wheels = amb.wheels || [];
-    var bodyTop = axle - (wheels.length ? wheels[0][1] : amb.h) + bob;
-    c.drawImage(art[frame], ax * S, bodyTop * S, size(frame).w * S, size(frame).h * S);
-    var wf = Math.floor(dist / WHEEL_STEP) % 2 ? 'wheel2' : 'wheel1', wsz = size(wf);
-    wheels.forEach(function (wh) {
-      c.drawImage(art[wf], (ax + wh[0] - Math.floor(wsz.w / 2)) * S, (axle - Math.floor(wsz.h / 2)) * S, wsz.w * S, wsz.h * S);
+    // Hospitals' ambulances: one waiting in each bay (far lane), and ours
+    // where we left it for the helicopter.
+    var foot = nearFoot(base), farFoot = road + FAR_LANE - 1;
+    hospitals.forEach(function (p) {
+      if (p.bay) drawAmb(p.x + BAY_AT, farFoot, 'ambulance', 0, 0);
+      if (p.amb != null) drawAmb(p.amb, foot, 'ambulance', 0, 0);
     });
-    if (rescue) drawRescue(now, { foot: foot, top: bodyTop, base: base, road: road });
-    if (fx) drawReaction(now, ax + Math.round(amb.w / 2), bodyTop, foot);
+
+    // Ours, at the camera's anchor: the ambulance in the near lane (wheels
+    // turning with the distance, the body bobbing, beacons flashing) or
+    // the helicopter at its height.
+    var flash = Math.floor(now / FLASH_MS) % 2 ? 2 : 1, top = foot - 20, vfoot = foot, vw2 = 56;
+    if (veh === 'amb') {
+      var lane = pull ? 1 - ease2((dist - pull.x0) / PULL_LEN) : 0;
+      vfoot = Math.round(foot - (foot - farFoot) * lane);
+      var bob = MOTION && v > 0 && ((dist / BUMP_EVERY) % 1) < BUMP ? 1 : 0;
+      top = drawAmb(dist, vfoot, MOTION ? 'ambulance_flash' + flash : 'ambulance', dist, bob);
+      vw2 = SCENE.sprites.ambulance.w;
+    } else if (veh === 'heli') {
+      vfoot = foot - Math.round(alt);
+      top = drawHeli(dist, vfoot, now, false, rescue);
+      vw2 = HELI.w;
+    }
+    if (rescue && veh !== 'none') drawRescue(now, { foot: vfoot, top: top, base: base, road: road });
+    if (fx) drawReaction(now, ambX() + Math.round(vw2 / 2), top, vfoot);
+  }
+  /** An ambulance at street x, wheels on row foot; returns its body's top row. */
+  function drawAmb(x, foot, frame, rolled, bob) {
+    var amb = SCENE.sprites.ambulance, wheels = amb.wheels || [];
+    var axle = foot - 5 - 1, bodyTop = axle - (wheels.length ? wheels[0][1] : amb.h) + bob;
+    var sx = sxOf(x);
+    if (sx > vw || sx + amb.w * S < 0) return bodyTop;
+    ctx.drawImage(art[frame], sx, bodyTop * S, size(frame).w * S, size(frame).h * S);
+    var wf = Math.floor(rolled / WHEEL_STEP) % 2 ? 'wheel2' : 'wheel1', wsz = size(wf);
+    wheels.forEach(function (wh) {
+      ctx.drawImage(art[wf], sx + (wh[0] - Math.floor(wsz.w / 2)) * S, (axle - Math.floor(wsz.h / 2)) * S, wsz.w * S, wsz.h * S);
+    });
+    return bodyTop;
+  }
+  /** A helicopter at street x, skids on row foot: parked (rotor still,
+   * beacons off) or ours (rotor at `spin`, beacons flashing, the side
+   * door open during a rescue). Returns its top row. */
+  function drawHeli(x, foot, now, parked, open) {
+    var sx = sxOf(x), top = foot - HELI.h;
+    if (sx > vw || sx + (HELI.w + 8) * S < 0) return top;
+    var frame = parked || !MOTION ? 'helicopter' : 'helicopter_flash' + (Math.floor(now / FLASH_MS) % 2 ? 2 : 1);
+    function at(name, cx, cy) {             // a sprite centred on the helicopter's (cx, cy)
+      var sp = size(name);
+      ctx.drawImage(art[name], sx + Math.round(cx - sp.w / 2) * S, (top + Math.round(cy - sp.h / 2)) * S, sp.w * S, sp.h * S);
+    }
+    ctx.drawImage(art[frame], sx, top * S, HELI.w * S, HELI.h * S);
+    if (open && (now - open.t0) > 250) {
+      ctx.drawImage(art.heli_door, sx + HELI.door_at[0] * S, (top + HELI.door_at[1]) * S, size('heli_door').w * S, size('heli_door').h * S);
+    }
+    var turning = !parked && spin > 0.02, ph = Math.floor(rotorPhase);
+    at(turning ? ['rotor1', 'rotor2', 'rotor3', 'rotor2'][ph % 4] : 'rotor1', HELI.mast[0], HELI.mast[1] - 1);
+    at(turning ? 'tail_rotor' + (ph % 2 + 1) : 'tail_rotor1', HELI.tail[0], HELI.tail[1]);
+    return top;
   }
 
   /* ---- Reactions to an answer, round the ambulance (screen-fixed, so they
@@ -589,19 +808,23 @@
   }
   function drawRescue(now, g) {
     var r = rescue, t = (now - r.t0) / 1000;
-    // The rear door stands open (after a moment) the whole time it waits.
-    if (t > 0.25) {
-      var dw = size('rear_door').w;
-      ctx.drawImage(art.rear_door, (ambX() - dw + 1) * S, (g.top + 4) * S, dw * S, size('rear_door').h * S);
+    var sw = size('stretcher').w, mw = size('medic1').w, from;
+    if (veh === 'heli') {                    // out of the side door (drawn open by drawHeli)
+      from = { x: r.rear + HELI.door, foot: g.foot };
+    } else {
+      // The rear door stands open (after a moment) the whole time it waits.
+      if (t > 0.25) {
+        var dw = size('rear_door').w;
+        ctx.drawImage(art.rear_door, sxOf(r.rear) - (dw - 1) * S, (g.top + 4) * S, dw * S, size('rear_door').h * S);
+      }
+      from = { x: r.rear - Math.round(sw / 2) - 6, foot: g.foot - 1 };
     }
-    var sw = size('stretcher').w, mw = size('medic1').w;
-    var from = { x: r.rear - Math.round(sw / 2) - 6, foot: g.foot - 1 };
-    var to = { x: r.at.x, foot: r.at.lane === 'door' ? g.base + 2 : g.road + FAR_LANE + 3 };
+    var to = { x: r.at.x, foot: r.at.lane === 'door' ? g.base + 2 : r.at.lane === 'roof' ? g.base - r.at.foot : g.road + FAR_LANE + 3 };
     var st = rescueState(r, t, from, to);
     if (st.phase === 'open' || st.phase === 'rest') return;
     var k = st.phase === 'out' ? st.k : st.phase === 'hold' ? 1 : 1 - st.k;
     var cx = from.x + (to.x - from.x) * k, foot = Math.round(from.foot + (to.foot - from.foot) * k);
-    var goingLeft = st.phase !== 'back';
+    var goingLeft = (to.x < from.x) === (st.phase !== 'back');
     // The patient: on board until handed over (drop-off), or lifted on at
     // the pickup halfway through the hold.
     var carried = r.kind === 'dropoff' ? st.phase === 'out' || st.phase === 'hold' && st.k < 0.5
@@ -646,8 +869,27 @@
     get mode() { return mode; },
     get stop() { return trip ? trip.kind : rescue ? rescue.kind : null; },
     get loaded() { return loaded; },
-    /** For tests and screenshots: be at the stop now, and t s into its loop. */
-    arrive: function () { if (trip) arrive(performance.now()); },
+    /** 'amb', 'heli', or 'none' while changing; the helicopter's height. */
+    get vehicle() { return veh; },
+    get alt() { return alt; },
+    /** For tests and screenshots: be at the stop now (done changing
+     * vehicles, if it was), and t s into its loop. */
+    arrive: function () {
+      if (mode === 'switch') endSwitch();
+      if (trip) arrive(performance.now());
+      drawn = '';
+    },
+    /** For tests and screenshots: into the helicopter, in the air. */
+    fly: function () {
+      if (!MOTION) return;
+      if (mode === 'switch') endSwitch();
+      if (mode === 'scene') leave();
+      veh = 'heli'; alt = ALT; spin = 1; lift0 = alt; pull = null; runs = 0; need = between2(HELI_RUNS);
+      if (mode !== 'cruise') { trip = planStop(); mode = 'trip'; }
+      drawn = '';
+    },
+    /** For tests: change vehicles at the next hospital drop-off. */
+    changeNext: function () { need = 0; },
     rescueAt: function (t) { if (rescue) { rescue.t0 = performance.now() - t * 1000; drawn = ''; } },
     get speed() { return v; },
     get cruiseSpeed() { return MOTION ? CRUISE : 0; },
@@ -665,14 +907,18 @@
     /** Jumps the street so the next place showing `name` is mid-screen. */
     show: function (name) {
       var sp = SCENE.sprites[name];
-      if (!sp || /^(vehicle|wheel|rescue|fx)$/.test(sp.role)) return;
+      if (!sp || /^(vehicle|wheel|rescue|fx|rotor)$/.test(sp.role)) return;
       var mid = Math.round(window.innerWidth / S / 2) - ambX(), at = null;
       for (var reach = 2000; at === null && reach < 60000; reach *= 2) {
         dealTo(pos + reach);
         var all = street.buildings.concat(street.props, street.cars).filter(function (p) { return p.name === name && p.x > pos; });
         if (all.length) at = all.sort(function (a, b) { return a.x - b.x; })[0];
       }
-      if (at) { cruiseOn(); dist = at.x + Math.round(sp.w / 2) - mid; pos = Math.round(dist); drawn = ''; draw(); }
+      if (at) {
+        if (mode === 'switch') endSwitch();
+        cruiseOn(); veh = 'amb'; alt = 0; pull = null;
+        dist = at.x + Math.round(sp.w / 2) - mid; pos = Math.round(dist); drawn = ''; draw();
+      }
     },
     draw: function () { drawn = ''; draw(); }
   };

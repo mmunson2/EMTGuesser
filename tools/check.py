@@ -50,6 +50,17 @@ CHECKS = r"""(OVERLAYS) => {
       if (D.GRADE.grade(q, text).right) errors.push(`${where}: test should fail: "${text}"`);
   }
 
+  // The grader's closed compounds: a key word heads one ("heartbeat"), but
+  // not a mere suffix ("pulseless"), a word part ("hypothermia"), a short
+  // tail ("artery") or a forbidden word.
+  [[['heart'], 'heartbeat', true], [['back'], 'backbone', true], [['art'], 'artery', false],
+   [['child'], 'children', false], [['hypo'], 'hypothermia', false], [['pulse'], 'pulseless', false]]
+    .forEach(([key, text, want]) => {
+      if (D.GRADE.grade({ keys: [key] }, text).right !== want) errors.push(`grade: "${key}" in "${text}" should be ${want}`);
+    });
+  if (D.GRADE.grade({ keys: [['absent']], forbid: ['pulse'] }, 'absent, pulseless').forbidden.length)
+    errors.push('grade: forbidding "pulse" also forbids "pulseless"');
+
   // Questions.
   const seen = new Map();
   for (const cat of CATEGORIES) {
@@ -244,10 +255,14 @@ def play_cards(browser):
     bad = page.evaluate("CARDS_DEBUG.pool.filter((q) => q.type !== 'text' || q.show).map((q) => q.id)")
     if bad or not page.evaluate("CARDS_DEBUG.pool.length"):
         problems.append(f"cards: pool empty or holds questions that need the body: {bad}")
-    page.click('input[name=count][value="10"] + span')
     page.click("#start-go")
     # Second question: one of two prefixes, for half a point.
-    page.evaluate("CARDS_DEBUG.deck().splice(-1, 1, CARDS_DEBUG.pool.find((q) => q.id === 'cw-pos-around'))")
+    # (The deck may hold it already: swap that copy for a card not in the deck.)
+    page.evaluate("""() => {
+      const deck = CARDS_DEBUG.deck(), pool = CARDS_DEBUG.pool, card = pool.find((q) => q.id === 'cw-pos-around');
+      deck.forEach((q, i) => { if (q === card) deck[i] = pool.find((p) => p !== card && !deck.includes(p)); });
+      deck.splice(-1, 1, card);
+    }""")
     for i in range(10):
         if i == 0:
             page.fill("#quiz-guess", page.evaluate("CARDS_DEBUG.question().answer"))
@@ -272,11 +287,11 @@ def play_cards(browser):
     page.click("#done-again")
     if not page.is_disabled('input[name=which][value="focused"]'):
         problems.append("cards: Focused can be picked with nothing focused")
-    # Browse: the whole set, a filter, and a star that adds to Focused.
+    # Browse: the whole chosen set, a filter, and a star that adds to Focused.
     page.click("#start-browse")
     shown = page.locator(".browse-item").count()
-    if shown != page.evaluate("CARDS_DEBUG.pool.length"):
-        problems.append(f"cards: Browse lists {shown} cards, not the whole set")
+    if shown != page.evaluate("CARDS_DEBUG.chosen().length"):
+        problems.append(f"cards: Browse lists {shown} cards, not the whole chosen set")
     page.fill("#browse-filter", "prefixes around")
     hits = page.evaluate("[...document.querySelectorAll('.browse-item:not([hidden])')].map((li) => li.dataset.id)")
     if "cw-pos-around" not in hits or len(hits) > 5:
@@ -334,8 +349,8 @@ def play_cards(browser):
     page.click("#quiz-quit")
     page.click('input[name=which][value="entrance"] + span')
     page.click('input[name=mode][value="test"] + span')
-    if page.is_visible("#start-count-set") or page.is_visible("#start-browse"):
-        problems.append("cards: practice test mode still offers a count or Browse")
+    if page.is_visible("#start-browse"):
+        problems.append("cards: practice test mode still offers Browse")
     page.click("#start-go")
     page.wait_for_url("**/test.html")
     context.close()
@@ -467,6 +482,49 @@ def play_scene(browser):
     page.evaluate("EMT_SCENE.arrive()")
     if page.evaluate("EMT_SCENE.loaded") and page.evaluate("EMT_SCENE.stop") != "dropoff":
         problems.append("scene: with a patient on board, the next stop isn't a hospital")
+    # The helicopter: up in the air (camera raised), down at a wreck, up to
+    # a hospital roof; then back into the ambulance at a hospital, and into
+    # the helicopter again at the next hospital the ambulance stops at.
+    page.evaluate("EMT_SCENE.fly()")
+    if page.evaluate("EMT_SCENE.vehicle") != "heli" or page.evaluate("EMT_SCENE.alt") < 100:
+        problems.append("scene: fly() didn't put the helicopter in the air")
+    bad = page.evaluate(PALETTE_CHECK)
+    if bad:
+        problems.append(f"scene: colours outside the palette in flight: {bad}")
+    stops = []
+    for _ in range(3):
+        page.evaluate("EMT_SCENE.arrive(); EMT_SCENE.rescueAt(2.0)")
+        page.wait_for_timeout(60)
+        stops.append((page.evaluate("EMT_SCENE.stop"), page.evaluate("EMT_SCENE.alt")))
+        bad = page.evaluate(PALETTE_CHECK)
+        if bad:
+            problems.append(f"scene: colours outside the palette at a helicopter's {stops[-1][0]}: {bad}")
+        if stops[-1][0] == "dropoff":
+            break
+        page.evaluate("EMT_SCENE.drive()")
+    if ("wreck", 0) not in stops or not any(k == "dropoff" and a > 50 for k, a in stops):
+        problems.append(f"scene: the helicopter didn't land at a wreck and then on a hospital roof: {stops}")
+    page.evaluate("EMT_SCENE.changeNext(); EMT_SCENE.drive()")
+    if page.evaluate("EMT_SCENE.mode") != "switch":
+        problems.append("scene: the helicopter didn't hand over to the ambulance at the hospital")
+    page.wait_for_timeout(500)
+    bad = page.evaluate(PALETTE_CHECK)
+    if bad:
+        problems.append(f"scene: colours outside the palette changing vehicles: {bad}")
+    page.evaluate("EMT_SCENE.arrive()")
+    if page.evaluate("EMT_SCENE.vehicle") != "amb" or page.evaluate("EMT_SCENE.alt") != 0:
+        problems.append("scene: changing at the hospital didn't put us back in the ambulance")
+    took = page.evaluate("""() => {
+      const S = EMT_SCENE;
+      for (let i = 0; i < 20; i++) {
+        S.changeNext(); S.drive();
+        if (S.mode === 'switch') { S.arrive(); return S.vehicle; }
+        S.arrive();
+      }
+      return S.vehicle;
+    }""")
+    if took != "heli":
+        problems.append("scene: the ambulance never took a hospital's helicopter")
     # The dev art page: one row per sprite, icon and title.
     page.click("#dev-open")
     rows = page.locator("#dev-list li").count()

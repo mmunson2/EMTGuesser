@@ -6,9 +6,12 @@
     make shot ARGS="out.png --start"                          # the start screen
     make shot ARGS="out.png --js 'document.querySelector(\"#start-go\").click()' --start"
     make shot ARGS="out.png --phone --js 'document.querySelector(\"#start-go\").click()'"
+    make shot ARGS="out.png --cards --js 'EMT_SCENE.flyAt(0.5)'"
 
 --phone opens index.html as a phone, which lands on the notecards
 (cards.html); only --js applies there, with D = window.CARDS_DEBUG.
+--cards opens the notecards on a computer (--size), the same way: use it to
+look at the street (js/scene.js), e.g. --js 'EMT_SCENE.fly(); EMT_SCENE.arrive()'.
 
 --frame points the camera at a part (or group) and zooms to fit it; --view picks the
 side to look from (front, back, left, right, top: the patient's left/right).
@@ -21,7 +24,7 @@ import argparse
 import sys
 
 from browser import PHONE, app
-from paths import INDEX_HTML
+from paths import CARDS_HTML, INDEX_HTML
 
 VIEWS = {"front": (0, 0, 1), "back": (0, 0, -1), "left": (1, 0, 0), "right": (-1, 0, 0),
          "top": (0, 1, 0.001)}
@@ -68,8 +71,9 @@ def main():
     ap.add_argument("--size", default="1400x900")
     ap.add_argument("--wait", type=int, default=600, help="ms to wait before the shot")
     ap.add_argument("--phone", action="store_true", help="as a phone: the notecards page")
+    ap.add_argument("--cards", action="store_true", help="the notecards page on a computer")
     o = ap.parse_args()
-    if o.phone:
+    if o.phone or o.cards:
         return phone_shot(o)
     w, h = map(int, o.size.split("x"))
     with app(w, h) as page:
@@ -84,13 +88,15 @@ def main():
 
 
 def phone_shot(o):
+    w, h = map(int, o.size.split("x"))
     with app(400, 300) as desktop:
-        context = desktop.context.browser.new_context(**PHONE)
+        context = desktop.context.browser.new_context(
+            **(PHONE if o.phone else {"viewport": {"width": w, "height": h}}))
         page = context.new_page()
         errors = []
         page.on("pageerror", lambda e: errors.append(f"page error: {e}"))
-        page.goto(INDEX_HTML.as_uri())
-        page.wait_for_function("window.CARDS_DEBUG")
+        page.goto(INDEX_HTML.as_uri() if o.phone else CARDS_HTML.as_uri())
+        page.wait_for_function("window.CARDS_DEBUG && window.EMT_SCENE")
         if o.js:
             page.evaluate("(js) => new Function('D', js)(window.CARDS_DEBUG)", o.js)
         page.wait_for_timeout(o.wait)

@@ -215,10 +215,11 @@
     ['vehicle', 'rescue', 'fx', 'city', 'town', 'street', 'country', 'parked'].forEach(function (role) {
       devGroup(list, role, Object.keys(SCENE.sprites).filter(function (k) {
         var r = SCENE.sprites[k].role;
-        return r === role || role === 'vehicle' && r === 'wheel';
+        return r === role || role === 'vehicle' && (r === 'wheel' || r === 'rotor');
       }).map(function (k) {
         var sp = SCENE.sprites[k];
-        var note = sp.frame ? t('dev.frame.' + sp.frame, { wheels: sp.wheels.map(function (p) { return p.join(','); }).join(' · ') })
+        var note = sp.frame ? t('dev.frame.' + sp.frame, { wheels: (sp.wheels || []).map(function (p) { return p.join(','); }).join(' · '),
+          mast: String(sp.mast), tail: String(sp.tail), skid: sp.skid, door: sp.door })
           : t('dev.roles.' + sp.role);
         return devRow('scene-' + k, devSprite('scene-' + k, SCENE_SCALE), t('dev.size', sp), note);
       }));

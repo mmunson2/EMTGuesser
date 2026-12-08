@@ -15,12 +15,11 @@
   const q$ = (id) => $('quiz-' + id);
   const PHONE = navigator.userAgentData?.mobile || /Mobi|iPhone|iPod/.test(navigator.userAgent)
     || (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600);
-  if (PHONE) document.querySelector('[data-t="cards.intro"]').textContent = t('cards.introPhone');
   // Typed questions only, and on a phone not those about a highlighted part
   // (`show`). The rest (click the part, name it) are the viewer's.
   const ALL = CATEGORIES.flatMap((c) => c.questions);
   const POOL = ALL.filter((q) => q.type === 'text' && !(PHONE && q.show));
-  const COUNTS = [10, 20, 50, 0];
+  const QUIZ_LEN = 10;           // every quiz is 10 cards (fewer if the set is smaller)
   const startForm = $('start-form'), quizEl = $('quiz'), doneEl = $('done'), browseEl = $('browse');
   const guessInput = q$('guess'), submitBtn = q$('submit');
   let deck = [], history = [], question = null, asked = 0, answered = false;
@@ -52,11 +51,10 @@
     return shuffled(picked);
   }
 
-  // Which questions: all of them, Coursework's, Vocab's, the Entrance Exam's, or
-  // those added with the focus button (js/focus.js), which is off while
-  // none of the pool is focused.
+  // Which questions: Coursework's, Vocab's, the Entrance Exam's, or those
+  // added with the focus button (js/focus.js), which is off while none of
+  // the pool is focused. (No "all": Coursework has its own All chapters.)
   const WHICH = {
-    all: () => POOL,
     coursework: () => POOL.filter((q) => window.COURSE_QUESTIONS.includes(q)),
     vocab: () => POOL.filter((q) => window.VOCAB_QUESTIONS.includes(q)),
     entrance: () => POOL.filter((q) => window.ENTRANCE_QUESTIONS.includes(q)),
@@ -75,7 +73,7 @@
   // Coursework narrows to one chapter (COURSE_CHAPTERS), or all of them; the
   // Entrance Exam is practised here or as a multiple-choice practice test
   // (test.html), which Start then opens.
-  let which = 'all', chapter = 'all', mode = 'cards';
+  let which = 'coursework', chapter = 'all', mode = 'cards';
   const CHAPTERS = Object.entries(COURSE_CHAPTERS).sort((a, b) => a[1] - b[1]).map(([topic]) => topic);
   const pool = () => WHICH[which]().filter((q) => which !== 'coursework' || chapter === 'all' || q.topic === chapter);
   const toTests = () => which === 'entrance' && mode === 'test';
@@ -113,19 +111,13 @@
     return badge;
   }
   function renderStart() {
-    if (!WHICH[which]().length) which = 'all';
+    if (!WHICH[which]().length) which = 'coursework';
     renderSub();
-    $('start-count-set').hidden = $('start-browse').hidden = toTests();
+    $('start-browse').hidden = toTests();
     $('start-go').textContent = t(toTests() ? 'cards.toTests' : 'start.go');
     $('start-which').replaceChildren(...Object.entries(WHICH).map(([id, of]) => choice('which', id,
       t('cards.which.' + id, { n: of().length }), id === which, !of().length,
-      id === 'all' ? '' : t('cards.which.' + id + '.tip'))));
-    const available = pool().length;
-    const chosen = Number(startForm.elements.count?.value ?? COUNTS[0]);
-    const counts = COUNTS.filter((n) => n < available);
-    const pick = counts.includes(chosen) ? chosen : 0;
-    $('start-counts').replaceChildren(...counts.map((n) =>
-      choice('count', n, n ? String(n) : t('start.countAll', { n: available }), n === pick)));
+      t('cards.which.' + id + '.tip'))));
   }
   renderStart();
   startForm.addEventListener('change', (e) => {
@@ -179,8 +171,7 @@
   startForm.addEventListener('submit', (e) => {
     e.preventDefault();
     if (toTests()) { location.href = 'test.html'; return; }
-    const count = Number(startForm.elements.count.value);
-    deck = buildDeck(pool(), count || pool().length);
+    deck = buildDeck(pool(), Math.min(QUIZ_LEN, pool().length));
     history = [];
     asked = 0;
     show('quiz');
@@ -386,5 +377,5 @@
   $('browse-back').addEventListener('click', () => show('start'));
 
   // For tools/check.py. Not used by the page itself.
-  window.CARDS_DEBUG = { pool: POOL, question: () => question, frame: () => frame, deck: () => deck, buildDeck };
+  window.CARDS_DEBUG = { pool: POOL, chosen: pool, question: () => question, frame: () => frame, deck: () => deck, buildDeck };
 })();

@@ -21,7 +21,10 @@ open country between towns and cities, and the two never mix):
   parked    cars parked along the far side of the road in towns and cities
   vehicle   the ambulance (frames: lights off, two flash states) and its
             wheel (two frames, turning); `wheels` gives each wheel's centre
-            on the body, in art px
+            on the body, in art px; the helicopter (same frames), with its
+            rotor's hub, tail rotor, skids' middle and side door
+  rotor     the helicopter's main rotor (three foreshortenings) and tail
+            rotor (two), not outlined
 """
 import json
 import math
@@ -198,8 +201,105 @@ def wheel(turn):
     return s
 
 
+# ------------------------------------------------------------- the helicopter
+# An air ambulance flying right: tail boom and fin behind, a rounded cabin,
+# skids. Drawn without rotors: js/scene.js puts the main rotor (rotor1-3,
+# a blade foreshortened as it turns) over HELI_MAST and the tail rotor
+# (tail_rotor1/2) at HELI_TAIL, and the open side door (heli_door) at
+# HELI_DOOR_AT while the crew loads.
+HELI_W, HELI_H = 56, 22
+HELI_MAST = [32, 0]        # the main rotor's hub
+HELI_TAIL = [4, 4]         # the tail rotor's centre
+HELI_SKID = 36             # the skids' middle, set on a helipad's centre
+HELI_DOOR = 30             # the side door's middle, where the stretcher goes in
+HELI_DOOR_AT = [14, 6]     # where heli_door is drawn
+
+
+def helicopter(lights):
+    """lights: None (off), 1 or 2 (the beacons alternate)."""
+    s = Sprite(HELI_W, HELI_H)
+    # Tail boom and fin.
+    s.rect(4, 8, 22, 10, "w"); s.rect(4, 10, 22, 10, "W")
+    s.rect(4, 9, 22, 9, "p")
+    for i, y in enumerate(range(1, 10)):                       # the fin, raked back
+        s.rect(2 + max(0, 3 - i // 2), y, 7, y, "w")
+    s.rect(7, 2, 7, 9, "W")
+    # The cabin: an egg, its nose glazed.
+    for y in range(s.h):
+        for x in range(s.w):
+            if ((x + 0.5 - 36) / 17.5) ** 2 + ((y + 0.5 - 11) / 7.6) ** 2 <= 1:
+                s.px(x, y, "w")
+    for x in range(19, 54):
+        for y in range(16, 19):
+            if s.g[y][x] == "w" and (y == 18 or s.g[y + 1][x] == "."):
+                s.px(x, y, "W")
+    for y in range(5, 12):                                     # windscreen
+        for x in range(43, 55):
+            if s.g[y][x] == "w":
+                s.px(x, y, "g" if y < 8 else "G")
+    s.rect(42, 5, 42, 11, "W")                                 # pillar
+    s.rect(22, 2, 41, 4, "W"); s.rect(24, 2, 39, 2, "c")       # engine cowling
+    s.rect(22, 3, 23, 3, "S")                                  # exhaust
+    s.rect(31, 0, 32, 1, "S")                                  # mast
+    # The side door: a seam, a window, the star of life.
+    s.rect(25, 6, 35, 6, "W"); s.rect(25, 6, 25, 16, "W"); s.rect(35, 6, 35, 16, "W")
+    s.rect(27, 7, 33, 9, "G"); s.rect(27, 7, 33, 7, "g")
+    star_of_life(s, 26, 10)
+    s.rect(36, 13, 54, 13, "p"); s.rect(36, 14, 53, 14, "u")   # stripes to the nose
+    s.rect(19, 13, 24, 13, "p"); s.rect(19, 14, 24, 14, "u")
+    # Skids.
+    s.rect(28, 18, 28, 19, "S"); s.rect(44, 18, 44, 19, "S")
+    s.rect(22, 20, 50, 20, "S"); s.px(51, 19, "S"); s.px(52, 18, "S")
+    # Beacons: the fin's top and the belly.
+    top, belly = ("r", "U") if lights == 1 else ("R", "u") if lights == 2 else ("R", "U")
+    s.rect(4, 0, 6, 0, top); s.rect(35, 18, 37, 18, belly)
+    if lights == 1:
+        s.px(5, 0, "y")
+    elif lights == 2:
+        s.px(36, 18, "g")
+    return s
+
+
+def heli_door():
+    """The side door slid back along the tail, the dark cabin behind it."""
+    s = Sprite(22, 11)
+    s.rect(0, 0, 9, 10, "w"); s.rect(1, 1, 7, 3, "G"); s.rect(1, 1, 7, 1, "g")
+    s.rect(9, 0, 9, 10, "W")
+    s.rect(11, 0, 21, 10, "B")
+    s.rect(13, 3, 15, 8, "U"); s.rect(13, 8, 20, 8, "U")      # a seat inside
+    return s
+
+
+def rotor(length):
+    """The main rotor seen side-on: one blade's span, shortened as it turns."""
+    s = Sprite(length, 2)
+    s.rect(0, 0, length - 1, 0, "c"); s.rect(0, 1, length - 1, 1, "C")
+    if length > 30:
+        s.rect(0, 0, 1, 1, "p"); s.rect(length - 2, 0, length - 1, 1, "p")   # neon tips
+    s.rect(length // 2 - 2, 0, length // 2 + 1, 1, "d")
+    return s
+
+
+def tail_rotor(turn):
+    s = Sprite(7, 7)
+    arms = [(x, 3) for x in range(7)] + [(3, y) for y in range(7)] if turn == 0 else \
+        [(i, i) for i in range(7)] + [(6 - i, i) for i in range(7)]
+    for x, y in arms:
+        s.px(x, y, "c")
+    s.px(3, 3, "S")
+    return s
+
+
 # ------------------------------------------------------------------ buildings
+HOSPITAL_ROOF = 14         # the hospital's roof row (the parapet's top) ...
+HOSPITAL_PAD = 12          # ... the helipad deck's top, where skids rest ...
+HOSPITAL_PAD_X = 58        # ... its centre ...
+HOSPITAL_ROOF_DOOR = 23    # ... and the stair hut's door, where the crew goes in
+
+
 def hospital():
+    """A pink ward block: a stair hut with the H sign and a helipad on the
+    roof, the emergency entrance under a red canopy at the right."""
     s = Sprite(86, 66)
     s.rect(0, 16, 85, 65, "e")
     s.rect(0, 14, 85, 15, "c")                                 # parapet
@@ -208,10 +308,19 @@ def hospital():
         for x in range(4, 82, 8):
             s.window(x, y, 5, 5)
     s.rect(0, 47, 85, 48, "c")                                 # band over the ground floor
-    # The tower with the hospital sign: a blue square, a white H.
-    s.rect(28, 0, 57, 13, "e"); s.rect(57, 0, 57, 13, "E")
-    s.rect(36, 2, 49, 12, "p")
-    s.rect(38, 4, 39, 10, "w"); s.rect(46, 4, 47, 10, "w"); s.rect(40, 7, 45, 7, "w")
+    # The stair hut with the hospital sign (a neon square, a white H) and
+    # the door the crew wheels the stretcher through.
+    s.rect(3, 0, 27, 13, "e"); s.rect(27, 0, 27, 13, "E")
+    s.rect(5, 2, 17, 11, "p")
+    s.rect(7, 4, 8, 9, "w"); s.rect(14, 4, 15, 9, "w"); s.rect(9, 6, 13, 6, "w")
+    s.rect(20, 5, 26, 13, "c"); s.rect(21, 6, 25, 13, "B"); s.rect(21, 6, 25, 6, "S")
+    s.px(24, 10, "y")                                          # handle
+    # The helipad: a dark deck on short legs, edged in lights.
+    lo, hi = HOSPITAL_PAD_X - 25, HOSPITAL_PAD_X + 25
+    s.rect(lo, HOSPITAL_PAD, hi, HOSPITAL_PAD, "d")
+    s.rect(lo, HOSPITAL_PAD + 1, hi, HOSPITAL_PAD + 1, "S")
+    for x in range(lo, hi + 1, 5):
+        s.px(x, HOSPITAL_PAD, "y" if (x - lo) % 10 == 0 else "u")
     # Ground floor: windows left, the emergency entrance right under a red canopy.
     for x in range(4, 46, 8):
         s.window(x, 53, 5, 7)
@@ -711,7 +820,8 @@ SKY = {
 # Weight is how often a kind is picked among those of its role.
 SPRITES = {
     # Cities: high-rises only.
-    "hospital": (hospital, 1, "city", {"door": 67}),   # and one in every city
+    "hospital": (hospital, 1, "city", {"door": 67, "roof": HOSPITAL_ROOF, "pad": HOSPITAL_PAD_X,
+                                       "pad_top": HOSPITAL_PAD, "roof_door": HOSPITAL_ROOF_DOOR}),   # one in every city
     "apartments": (apartments, 3, "city"),
     "office": (office, 3, "city"),
     "tower": (tower, 2, "city"),
@@ -746,6 +856,15 @@ SPRITES = {
     "ambulance": (lambda: ambulance(None), 0, "vehicle", {"frame": "parked", "wheels": WHEELS}),
     "ambulance_flash1": (lambda: ambulance(1), 0, "vehicle", {"frame": "flash", "wheels": WHEELS}),
     "ambulance_flash2": (lambda: ambulance(2), 0, "vehicle", {"frame": "flash", "wheels": WHEELS}),
+    "helicopter": (lambda: helicopter(None), 0, "vehicle", {"frame": "heli_parked", "skid": HELI_SKID, "door": HELI_DOOR, "mast": HELI_MAST, "tail": HELI_TAIL, "door_at": HELI_DOOR_AT}),
+    "helicopter_flash1": (lambda: helicopter(1), 0, "vehicle", {"frame": "heli_flash", "skid": HELI_SKID, "door": HELI_DOOR, "mast": HELI_MAST, "tail": HELI_TAIL, "door_at": HELI_DOOR_AT}),
+    "helicopter_flash2": (lambda: helicopter(2), 0, "vehicle", {"frame": "heli_flash", "skid": HELI_SKID, "door": HELI_DOOR, "mast": HELI_MAST, "tail": HELI_TAIL, "door_at": HELI_DOOR_AT}),
+    "heli_door": (heli_door, 0, "rescue"),
+    "rotor1": (lambda: rotor(64), 0, "rotor", {"outline": False}),
+    "rotor2": (lambda: rotor(42), 0, "rotor", {"outline": False}),
+    "rotor3": (lambda: rotor(16), 0, "rotor", {"outline": False}),
+    "tail_rotor1": (lambda: tail_rotor(0), 0, "rotor", {"outline": False}),
+    "tail_rotor2": (lambda: tail_rotor(1), 0, "rotor", {"outline": False}),
     "wheel1": (lambda: wheel(0), 0, "wheel"),
     "medic1": (lambda: medic(0), 0, "rescue"),
     "medic2": (lambda: medic(1), 0, "rescue"),
@@ -766,11 +885,11 @@ SPRITES = {
 def main():
     sprites = {}
     for name, (draw, weight, role, *extra) in SPRITES.items():
-        art = draw().outline()
+        extra = dict(extra[0]) if extra else {}
+        art = draw().outline() if extra.pop("outline", True) else draw()
         d = art.data()
         d.update({"weight": weight, "role": role})
-        if extra:
-            d.update(extra[0])
+        d.update(extra)
         sprites[name] = d
     sky = {name: draw().data() for name, draw in SKY.items()}
     data = {"palette": PALETTE, "colours": palette.PALETTE, "sprites": sprites, "sky": sky}
