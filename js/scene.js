@@ -55,6 +55,9 @@
   var STARS = ['#ffffff', '#ffb3e1', '#b8fbff'];
   var FAR_PEAKS = ['#4b2a7b', '#00e5ff'];  // fill, neon ridge line
   var NEAR_PEAKS = ['#2d1b4e', '#ff4fd8'];
+  var FAR_RISE = 40, NEAR_RISE = 20;      // art px each range's lowest point stands above the base
+  var FAR_DEPTH = 0.06, NEAR_DEPTH = 0.15;   // each range's pace, as a share of the road's ...
+  var FAR_LIFT = FAR_DEPTH * 3 + 0.2, NEAR_LIFT = NEAR_DEPTH * 3 + 0.2;   // ... and of the camera's rise
   var SKYLINE_REACH = 250;      // art px either side of a city its skyline reaches
   var SKYLINE = '#12324f', SKYLINE_LIGHTS = ['#ff4fd8', '#00e5ff', '#ffd36e'];
   var MOTION = !matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -74,17 +77,21 @@
   }
   function between(rnd, r) { return r[0] + Math.floor(rnd() * (r[1] - r[0] + 1)); }
 
-  /** A sprite as a 1x canvas. */
+  /** A sprite as a 1x canvas (written as pixels: a fillRect each was most
+   * of the page's start-up). */
+  var rgba = {};                 // palette key -> [r, g, b]
   function spriteCanvas(sp) {
     var c = document.createElement('canvas');
     c.width = sp.w; c.height = sp.h;
-    var cx = c.getContext('2d');
+    var img = new ImageData(sp.w, sp.h), d = img.data;
     for (var i = 0; i < sp.px.length; i++) {
       var ch = sp.px.charAt(i);
       if (ch === '.') continue;
-      cx.fillStyle = SCENE.palette[ch];
-      cx.fillRect(i % sp.w, Math.floor(i / sp.w), 1, 1);
+      var hex = SCENE.palette[ch];
+      var px = rgba[ch] || (rgba[ch] = [1, 3, 5].map(function (k) { return parseInt(hex.substr(k, 2), 16); }));
+      d[4 * i] = px[0]; d[4 * i + 1] = px[1]; d[4 * i + 2] = px[2]; d[4 * i + 3] = 255;
     }
+    c.getContext('2d').putImageData(img, 0, 0);
     return c;
   }
   var art = {};                  // name -> canvas (street sprites and sky)
@@ -218,6 +225,21 @@
       s.zones.push({ kind: kind, from: from, to: to });
       s.to = to;
     }
+  }
+  /** Forgets what's well behind the camera, so a long session's street
+   * (it only ever drives on) doesn't make every frame search more. */
+  var PRUNE_BEHIND = 3000;       // art px
+  function prune() {
+    var s = street, cut = dist - PRUNE_BEHIND;
+    if (s.cut !== undefined && cut - s.cut < PRUNE_BEHIND) return;
+    s.cut = cut;
+    function keep(p) { return p.x + w(p.name) > cut; }
+    s.buildings = s.buildings.filter(keep);
+    s.props = s.props.filter(keep);
+    s.cars = s.cars.filter(keep);
+    s.wrecks = s.wrecks.filter(keep);
+    s.poles = s.poles.filter(function (x) { return x > cut; });
+    s.zones = s.zones.filter(function (z) { return z.to > cut; });
   }
   function zoneAt(x) {
     dealTo(x + 1);
@@ -354,7 +376,8 @@
     rescue = null;
   }
   function depart() {
-    if (!MOTION || mode === 'trip' || mode === 'switch') return;
+    if (mode === 'switch') { sw.then = null; return; }   // a quiz again: on to a stop after the change
+    if (!MOTION || mode === 'trip') return;
     var b = mode === 'scene' && rescue && rescue.kind === 'dropoff' && rescue.b;
     leave();
     if (b && b.name === 'hospital' && runs >= need && (veh === 'amb' ? b.heli : b.bay)) { startSwitch(b); return; }
@@ -498,15 +521,24 @@
     // The camera's height: each layer drops by its share of it, the street
     // most, the sky least, so more of the mountains and the sun show.
     var cam = camAlt() * CAM_K;
-    function lift(share) { c.setTransform(dpr, 0, 0, dpr, 0, Math.round(cam * share * S * dpr)); }
+    function drop(share) { return Math.round(cam * share * S * dpr) / dpr; }   // CSS px
+    function lift(share) { c.setTransform(dpr, 0, 0, dpr, 0, drop(share) * dpr); }
+    // Each layer is painted only down to where the next one's solid fill
+    // starts (screen px), not to the bottom: the ranges' and towers' columns
+    // painted past it were most of a frame's work. The far range's ridges
+    // stand at least FAR_RISE above the base, the near range's NEAR_RISE.
+    var streetTop = Math.min(vh, base * S + drop(1));
+    var nearTop = Math.min(streetTop, (base - NEAR_RISE) * S + drop(NEAR_LIFT));
+    var farTop = Math.min(nearTop, (base - FAR_RISE) * S + drop(FAR_LIFT));
     var horizon = (base + cam * 0.3) * S;
     ox = (ambX() - dist) * S;
     var left = Math.floor(dist) - ambX() - 1, right = left + cols + 2;
+    prune();
     dealTo(right + 200);
 
     // Sky: night purple at the top through magenta to sunset at the horizon.
     var bandH = Math.max(S, Math.ceil(horizon / SKY_BANDS / S) * S);
-    for (var bi = 0; bi * bandH < vh; bi++) {
+    for (var bi = 0; bi * bandH < farTop + S; bi++) {
       c.fillStyle = ramp(c, SKY, Math.pow(bi * bandH / horizon, 1.3));
       c.fillRect(0, bi * bandH, vw, bandH);
     }
@@ -544,22 +576,24 @@
     // Each range's shape is fixed to its own columns and slides as a
     // whole (sub-pixel, in device px), so its edges never shimmer.
     // Each fills down past the bottom, for when the camera is up.
-    function range(colours, seed, rise, depth) {
-      lift(depth * 3 + 0.2);
+    function range(colours, seed, rise, depth, share, bottom) {
+      lift(share);
       var off = dist * depth, u0 = Math.floor(off), shift = snap(-(off - u0) * S);
+      bottom = Math.min(vh, bottom + S) - drop(share);      // in the layer's own px
       for (var x = 0; x <= cols + 1; x++) {
         var h = Math.round(peaks(u0 + x, seed) + rise), sx = x * S + shift;
         c.fillStyle = colours[0];
-        c.fillRect(sx, (base - h) * S, S + 1, h * S + vh);
+        c.fillRect(sx, (base - h) * S, S + 1, bottom - (base - h) * S);
         c.fillStyle = colours[1];
         c.fillRect(sx, (base - h) * S, S + 1, S);
       }
     }
-    range(FAR_PEAKS, 0.3, 40, 0.06);
-    range(NEAR_PEAKS, 1.1, 20, 0.15);
+    range(FAR_PEAKS, 0.3, FAR_RISE, FAR_DEPTH, FAR_LIFT, nearTop);
+    range(NEAR_PEAKS, 1.1, NEAR_RISE, NEAR_DEPTH, NEAR_LIFT, streetTop);
     (function skyline() {
       var depth = 0.3, off = dist * depth, rnd, x;
       lift(0.75);
+      var bottom = Math.min(vh, streetTop + S) - drop(0.75);
       for (var bx = Math.floor((off - 40) / 12) * 12; bx < off + cols + 40; bx += 12) {
         rnd = seededRandom('tower' + bx);
         var tw = 6 + Math.floor(rnd() * 10), th = 14 + Math.floor(rnd() * 34), sx = bx + Math.floor(rnd() * 6);
@@ -569,7 +603,7 @@
           zoneAt(Math.round(bx / depth) + SKYLINE_REACH).kind === 'city' || zoneAt(Math.max(0, Math.round(bx / depth) - SKYLINE_REACH)).kind === 'city';
         if (!near) continue;                              // the skyline stands only round a city
         c.fillStyle = SKYLINE;
-        c.fillRect(px0, (base - th) * S, tw * S, th * S + vh);
+        c.fillRect(px0, (base - th) * S, tw * S, bottom - (base - th) * S);
         var lit = SKYLINE_LIGHTS[Math.floor(rnd() * SKYLINE_LIGHTS.length)];
         c.fillStyle = lit;
         c.fillRect(px0, (base - th) * S, tw * S, S);       // a neon roofline
@@ -898,9 +932,12 @@
     setArt: function (name, cv, wd, ht) {
       var sp = size(name);
       if (!sp) return;
+      // A street sprite's new width moves everything after it: deal the
+      // street again (the sky's clouds and same-width art need nothing).
+      var moved = SCENE.sprites[name] === sp && sp.w !== wd;
       sp.w = wd; sp.h = ht;
       art[name] = cv;
-      resetStreet();                                  // widths may have changed
+      if (moved) resetStreet();
       drawn = '';
       draw();
     },

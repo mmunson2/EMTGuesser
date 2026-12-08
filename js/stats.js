@@ -4,22 +4,32 @@
 // The notecards draw unseen and missed questions first, and Browse shows them.
 window.STATS = (() => {
   const KEY = 'emtguesser.stats', KEEP = 10;
+  // Parsed once per change of the stored text, not per call: the notecards
+  // ask for every card's results when they build a deck or list (and the
+  // embedded viewer may have written since, so the text is compared).
+  let raw = null, all = {};
   function load() {
-    try { return JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch { return {}; }
+    let text = null;
+    try { text = localStorage.getItem(KEY); } catch { /* no storage: this visit's results only */ }
+    if (text !== null && text !== raw) {
+      raw = text;
+      try { all = JSON.parse(text) ?? {}; } catch { all = {}; }
+    } else if (text === null && raw !== null) { raw = null; all = {}; }
+    return all;
   }
-  function save(all) {
-    try { localStorage.setItem(KEY, JSON.stringify(all)); } catch { /* private mode: not kept */ }
+  function save() {
+    try { raw = JSON.stringify(all); localStorage.setItem(KEY, raw); } catch { /* private mode: not kept */ }
   }
   return {
     of: (id) => load()[id] ?? [],
     record(id, score) {
-      const all = load();
+      load();
       all[id] = [...(all[id] ?? []), Math.round(score * 100) / 100].slice(-KEEP);
-      save(all);
+      save();
     },
     overrule(id) {
-      const all = load();
-      if (all[id]?.length) { all[id][all[id].length - 1] = 1; save(all); }
+      const list = load()[id];
+      if (list?.length) { all[id] = [...list.slice(0, -1), 1]; save(); }
     },
   };
 })();

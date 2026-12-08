@@ -4,18 +4,28 @@
 window.FOCUS = (() => {
   // A list saved before the split from AnatomyGuesser is read from its key.
   const KEY = 'emtguesser.focused', OLD_KEY = 'anatomyguesser.focused';
+  // Parsed once per change of the stored text: the notecards check every
+  // card of a set when they count or list it.
+  let raw, ids = new Set();
   function load() {
-    try { return new Set(JSON.parse(localStorage.getItem(KEY) ?? localStorage.getItem(OLD_KEY)) ?? []); } catch { return new Set(); }
+    let text = null;
+    try { text = localStorage.getItem(KEY) ?? localStorage.getItem(OLD_KEY); } catch { return ids; }
+    if (text !== raw) {
+      raw = text;
+      try { ids = new Set(JSON.parse(text) ?? []); } catch { ids = new Set(); }
+    }
+    return ids;
   }
   return {
     has: (id) => load().has(id),
     ids: () => [...load()],
     // Adds or removes the id; returns whether it is now focused.
     toggle(id) {
-      const ids = load();
-      if (!ids.delete(id)) ids.add(id);
-      localStorage.setItem(KEY, JSON.stringify([...ids]));
-      return ids.has(id);
+      const next = new Set(load());
+      if (!next.delete(id)) next.add(id);
+      ids = next;
+      try { raw = JSON.stringify([...next]); localStorage.setItem(KEY, raw); } catch { /* private mode: this visit only */ }
+      return next.has(id);
     },
   };
 })();

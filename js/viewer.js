@@ -39,7 +39,8 @@
   controls.update();
 
   function decode(b64, Type) {
-    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const text = atob(b64), bytes = new Uint8Array(text.length);
+    for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
     return new Type(bytes.buffer);
   }
 
@@ -385,6 +386,7 @@
     }
   }
   function setOpacity(mesh, opacity) {
+    if (mesh.material.opacity === opacity) return;   // (needsUpdate costs a program check)
     mesh.material.transparent = opacity < 1;
     mesh.material.opacity = opacity;
     mesh.material.depthWrite = opacity === 1;
@@ -864,7 +866,35 @@
   window.addEventListener('resize', resize);
   resize();
 
-  renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+  // Render only when something changed: the camera (while it moves or its
+  // damping settles), the window's size, or
+  // what's drawn (showing, colour, opacity of any part; an overlay). A
+  // still body costs nothing, which matters beside the notecards.
+  let drawnState = '';
+  function sceneState() {
+    let h = 0;
+    for (const m of allMeshes) {
+      h = Math.imul(h ^ (m.visible ? 1 : 2), 16777619);
+      h = Math.imul(h ^ m.material.color.getHex(), 16777619);
+      h = Math.imul(h ^ Math.round(m.material.opacity * 1000), 16777619);
+    }
+    const o = impactMarker.position;
+    return h + ':' + overlays.quadrants.visible + impactMarker.visible + o.x + ',' + o.y + ',' + o.z
+      + ':' + renderer.domElement.width + 'x' + renderer.domElement.height;
+  }
+  // (Any update() that moves the camera, here or after code moves it
+  // (showPart, showImpact), fires 'change'.)
+  let moved = true;
+  controls.addEventListener('change', () => { moved = true; });
+  renderer.setAnimationLoop(() => {
+    controls.update();
+    const state = sceneState();
+    if (moved || state !== drawnState) {
+      moved = false;
+      drawnState = state;
+      renderer.render(scene, camera);
+    }
+  });
 
   // Embedded beside the notecards (cards.html loads index.html?viewer&embed):
   // just the body, no start screen or quiz. The notecards post { show }

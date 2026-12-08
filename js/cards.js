@@ -115,6 +115,7 @@
     renderSub();
     $('start-browse').hidden = toTests();
     $('start-go').textContent = t(toTests() ? 'cards.toTests' : 'start.go');
+    $('start-go').disabled = !toTests() && !pool().length;   // (a chapter a phone can't ask)
     $('start-which').replaceChildren(...Object.entries(WHICH).map(([id, of]) => choice('which', id,
       t('cards.which.' + id, { n: of().length }), id === which, !of().length,
       t('cards.which.' + id + '.tip'))));

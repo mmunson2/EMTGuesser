@@ -1,0 +1,201 @@
+"""Time the pages' hot paths in headless Chrome, to find and prove speedups.
+
+    make perf                 # everything
+    make perf ARGS="--scene"  # one section: --scene, --cards, --viewer
+    make perf ARGS="--pixels <scratchpad>/scene.json"   # scene pixels: save, then compare
+
+Scene: ms per draw() of the notecards' street (js/scene.js) cruising in
+the country, in a city (skyline), at a rescue and in the air, after a
+long drive (the street dealt far, as after an hour of play). Cards: the
+start screen, a deck and Browse over a full results history
+(js/stats.js). Viewer: load time to a usable body, and how many frames
+it renders while nothing moves. Headless Chrome draws in software, so
+compare runs with each other, not with a real browser.
+
+--pixels draws the scene in fixed states (clock and dice frozen) and saves
+a hash of each; run it again after a change to the drawing, and it lists
+the states whose pixels differ, to prove a speedup changed nothing seen.
+"""
+
+import argparse
+import sys
+
+from playwright.sync_api import sync_playwright
+
+from browser import app
+from paths import CARDS_HTML
+
+TIME = r"""([fn, n]) => {
+  const f = new Function(fn);
+  f();                                    // warm up
+  const t0 = performance.now();
+  for (let i = 0; i < n; i++) f();
+  return (performance.now() - t0) / n;
+}"""
+
+
+# A draw, then a one-pixel read so the canvas is really painted (Chrome
+# defers a 2D canvas's drawing until something needs the pixels).
+DRAW = "EMT_SCENE.draw(); document.getElementById('scene').getContext('2d').getImageData(0, 0, 1, 1)"
+
+
+def timed(page, label, fn, n=40):
+    ms = page.evaluate(TIME, [fn, n])
+    print(f"  {label:<44} {ms:8.2f} ms")
+    return ms
+
+
+def scene(browser, dpr):
+    print(f"scene (1400x900 at {dpr}x, draw() per call):")
+    page = browser.new_page(viewport={"width": 1400, "height": 900}, device_scale_factor=dpr)
+    page.goto(CARDS_HTML.as_uri())
+    page.wait_for_function("window.EMT_SCENE")
+    timed(page, "cruising at the start", DRAW)
+    page.evaluate("EMT_SCENE.show('hospital')")
+    timed(page, "in a city (skyline, hospital)", DRAW)
+    # A long session: many trips, the street dealt far ahead.
+    page.evaluate("for (let i = 0; i < 300; i++) { EMT_SCENE.drive(); EMT_SCENE.arrive(); }")
+    print(f"  (after 300 stops: pos {page.evaluate('EMT_SCENE.pos')} art px)")
+    timed(page, "at a rescue, far along", DRAW)
+    page.evaluate("EMT_SCENE.show('hospital')")
+    timed(page, "in a city, far along", DRAW)
+    page.evaluate("EMT_SCENE.fly()")
+    timed(page, "in the air", DRAW)
+    fps = page.evaluate("""() => new Promise((done) => {
+      let n = 0; const t0 = performance.now();
+      (function f() { n++; if (performance.now() - t0 < 2000) requestAnimationFrame(f); else done(n / 2); })();
+    })""")
+    print(f"  {'animation frames a second, cruising':<44} {fps:8.1f}")
+    page.close()
+
+
+def cards(browser):
+    print("cards (with a result for every question):")
+    page = browser.new_page(viewport={"width": 1400, "height": 900})
+    page.goto(CARDS_HTML.as_uri())
+    page.wait_for_function("window.CARDS_DEBUG")
+    page.evaluate("""() => {
+      const all = {};
+      CARDS_DEBUG.pool.forEach((q, i) => { all[q.id] = [1, 0, 0.5, 1, i % 2]; });
+      localStorage.setItem('emtguesser.stats', JSON.stringify(all));
+      localStorage.setItem('emtguesser.focused', JSON.stringify(CARDS_DEBUG.pool.slice(0, 200).map((q) => q.id)));
+    }""")
+    choose = "document.querySelector('input[name=which][value=%s]').click()"
+    timed(page, "start screen: Vocab, then Coursework", choose % "vocab" + ";" + choose % "coursework", 10)
+    timed(page, "start screen: Focused, then Coursework", choose % "focused" + ";" + choose % "coursework", 10)
+    timed(page, "deck of 10 from Vocab", "CARDS_DEBUG.buildDeck(CARDS_DEBUG.pool.slice(0, 533), 10)", 10)
+    page.evaluate(choose % "vocab")
+    timed(page, "Browse Vocab", "document.getElementById('start-browse').click();"
+          "document.getElementById('browse-back').click()", 5)
+    page.evaluate("localStorage.clear()")
+    page.close()
+
+
+def viewer(page):
+    print("viewer:")
+    page.reload()
+    t0 = page.evaluate("performance.now()")
+    page.wait_for_function("window.ANATOMY_DEBUG", timeout=60000)
+    load = page.evaluate("performance.now()")
+    print(f"  {'load to a usable body':<44} {load:8.0f} ms (scripts {load - t0:.0f} after reload)")
+    frames = page.evaluate("""() => new Promise((done) => {
+      const D = window.ANATOMY_DEBUG, r = D.renderer, render = r.render.bind(r);
+      let n = 0; r.render = (...a) => { n++; render(...a); };
+      setTimeout(() => { r.render = render; done(n); }, 2000);
+    })""")
+    print(f"  {'renders in 2 s with nothing moving':<44} {frames:8d}")
+    # ... but every change must still show: a camera moved by code, a part
+    # highlighted, the camera put back with nothing else changing.
+    shown = page.evaluate("""async () => {
+      const D = window.ANATOMY_DEBUG, r = D.renderer, render = r.render.bind(r);
+      let n = 0; r.render = (...a) => { n++; render(...a); };
+      const frame = () => new Promise((done) => setTimeout(done, 400));
+      const counts = [];
+      for (const step of [() => D.showPart('liver'), () => D.showPart(null),
+        () => { D.camera.position.x += 0.5; D.controls.update(); }, () => D.showPart(null)]) {
+        n = 0; step(); await frame(); counts.push(n);
+      }
+      r.render = render;
+      return counts;
+    }""")
+    print(f"  {'renders after each change (none may be 0)':<44} {shown}")
+
+
+FROZEN = """(() => {
+  let h = 12345;
+  Math.random = () => ((h = Math.imul(h ^ (h >>> 15), 2246822507) + 0x9e3779b9 | 0) >>> 0) / 4294967296;
+  performance.now = () => 1000;
+  window.requestAnimationFrame = () => 0;
+})()"""
+STATES = {
+    "start": "",
+    "city": "EMT_SCENE.show('hospital')",
+    "tower": "EMT_SCENE.show('tower')",
+    "rescue": "for (let i = 0; i < 7; i++) { EMT_SCENE.drive(); EMT_SCENE.arrive(); } EMT_SCENE.rescueAt(2.5)",
+    "react": "EMT_SCENE.react('right'); EMT_SCENE.reactAt(0.4)",
+    "air": "EMT_SCENE.fly(); EMT_SCENE.drive()",
+    "landed": "EMT_SCENE.arrive(); EMT_SCENE.rescueAt(3)",
+    "far": "for (let i = 0; i < 60; i++) { EMT_SCENE.drive(); EMT_SCENE.arrive(); } EMT_SCENE.rescueAt(1)",
+}
+
+
+def pixels(browser, out):
+    import hashlib
+    import json
+    from pathlib import Path
+    got = {}
+    for dpr in (1, 2):
+        for size in ((1400, 900), (600, 800)):
+            page = browser.new_page(viewport={"width": size[0], "height": size[1]}, device_scale_factor=dpr)
+            page.add_init_script(FROZEN)
+            page.goto(CARDS_HTML.as_uri())
+            page.wait_for_function("window.EMT_SCENE")
+            for name, js in STATES.items():
+                url = page.evaluate("(js) => { new Function(js)(); EMT_SCENE.draw();"
+                                    " return document.getElementById('scene').toDataURL(); }", js)
+                got[f"{name} {size[0]}x{size[1]}@{dpr}"] = hashlib.sha1(url.encode()).hexdigest()
+            page.close()
+    path = Path(out)
+    if path.exists():
+        was = json.loads(path.read_text())
+        diff = [k for k in got if was.get(k) != got[k]]
+        print(f"pixels: {len(got) - len(diff)} of {len(got)} states the same" + (": differ " + ", ".join(diff) if diff else ""))
+        return 1 if diff else 0
+    path.write_text(json.dumps(got, indent=1))
+    print(f"pixels: {len(got)} states saved to {out}")
+    return 0
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    for s in ("scene", "cards", "viewer"):
+        ap.add_argument("--" + s, action="store_true")
+    ap.add_argument("--pixels", metavar="FILE")
+    o = ap.parse_args()
+    if o.pixels:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(channel="chrome", headless=True, args=["--disable-gpu"])
+            return pixels(browser, o.pixels)
+    every = not (o.scene or o.cards or o.viewer)
+    # The scene and cards in a browser of their own, without the viewer
+    # rendering beside them; the 2D canvas in software, so a draw's time
+    # includes painting it.
+    if every or o.scene or o.cards:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(channel="chrome", headless=True, args=["--disable-gpu"])
+            if every or o.scene:
+                scene(browser, 1)
+                scene(browser, 2)
+            if every or o.cards:
+                cards(browser)
+            browser.close()
+    if every or o.viewer:
+        with app(800, 600) as page:
+            viewer(page)
+            for e in page.errors:
+                print(e)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
