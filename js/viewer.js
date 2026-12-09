@@ -17,7 +17,17 @@
   // Veins (ids ending in _vein or _veins, and the venae cavae) are blue.
   const VEIN_COLOR = 0x2e5aa8;
   const isVein = (pid) => /_veins?$/.test(pid) || pid === 'vena_cava';
-  const HIGHLIGHT = 0x36c2ff, RIGHT = 0x3fcf7f, WRONG = 0xff5555, MISSED = 0xffb340;
+  // The marks' colours and the background are the theme's (css/styles.css),
+  // read again when the scenery level changes (js/level.js).
+  let HIGHLIGHT, RIGHT, WRONG, MISSED, BACKGROUND;
+  function readTheme() {
+    const css = getComputedStyle(document.documentElement);
+    const hex = (name, dflt) => parseInt((css.getPropertyValue(name).trim() || dflt).slice(1), 16);
+    HIGHLIGHT = hex('--mark-pick', '#36c2ff'); RIGHT = hex('--mark-right', '#3fcf7f');
+    WRONG = hex('--mark-wrong', '#ff5555'); MISSED = hex('--mark-missed', '#ffb340');
+    BACKGROUND = hex('--page', '#14161a');
+  }
+  readTheme();
 
   const stage = document.getElementById('stage');
   const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -25,7 +35,8 @@
   stage.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x14161a);
+  scene.background = new THREE.Color(BACKGROUND);
+  window.addEventListener('emt-level', () => { readTheme(); scene.background.setHex(BACKGROUND); });
   scene.add(new THREE.HemisphereLight(0xffffff, 0x404050, 0.8));
   const sun = new THREE.DirectionalLight(0xffffff, 0.7);
   sun.position.set(1, 2, 3);

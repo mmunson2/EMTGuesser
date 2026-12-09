@@ -5,7 +5,7 @@
 
 Each icon is a 16x16 pixel grid drawn below (strings or small drawing
 helpers), given a dark outline automatically, and set on an 18x18 beveled
-tile (FAMILY). They are the dev art page's and pixel editor's buttons
+tile (each level's "family"). They are the dev art page's and pixel editor's buttons
 (js/devart.js). The pixel titles (TITLES: the "EMTGuesser" logo) are set in
 a small pixel font, gold with an ink outline and shadow. Ported from
 TimelineGuesser's tools/icons.py; original art.
@@ -22,30 +22,136 @@ import palette as pal
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "js", "icons.js")
 N = 16
-PALETTE = {                                       # all from tools/palette.py
-    "k": "#1a0b2e",   # outline / black
-    "g": "#ffd36e", "G": "#fff3b0", "y": "#ff9a5a",   # gold: sunset yellow to orange
-    "r": "#e8417a", "R": "#a3214f",                   # red
-    "w": "#ffffff", "W": "#b9aecf",                   # white / lavender
-    "s": "#b8fbff", "S": "#8a7fa8",                   # steel
-    "b": "#8c5a3c", "B": "#5a3a2a",                   # wood
-    "n": "#2bd99f", "N": "#12866a",                   # green
-    "u": "#00a8c6", "U": "#0b6e8a",                   # blue / teal
-    "c": "#b9aecf", "C": "#8a7fa8",                   # stone
-    "o": "#ff9a5a", "Y": "#fff3b0",                   # flame
-    "f": "#ffcf9e",                                   # skin
-    "p": "#ff4fd8",                                   # magenta
-    "l": "#b8fbff", "L": "#6ff7ff",                   # glass
+# Each scenery level (tools/scenery.py) has its own buttons and logo: the
+# same drawings, with each key below mapped onto that level's palette
+# (tools/palette.py), its own tile colours, logo text, letter ramp and shadow.
+#   keys:   art key -> colour (every icon's grid is drawn in these keys)
+#   family: tile background by family: (fill, light bevel, dark bevel)
+#   text:   the logo's words (GLYPHS must have each letter)
+#   ramp:   the logo letters' colours, top rows to bottom: [(rows, key), ...]
+#   shadow: the logo's drop shadow
+LEVELS = {
+    "vaporwave": {
+        "keys": {
+            "k": "#1a0b2e",   # outline / black
+            "g": "#ffd36e", "G": "#fff3b0", "y": "#ff9a5a",   # gold: sunset yellow to orange
+            "r": "#e8417a", "R": "#a3214f",                   # red
+            "w": "#ffffff", "W": "#b9aecf",                   # white / lavender
+            "s": "#b8fbff", "S": "#8a7fa8",                   # steel
+            "b": "#8c5a3c", "B": "#5a3a2a",                   # wood
+            "n": "#2bd99f", "N": "#12866a",                   # green
+            "u": "#00a8c6", "U": "#0b6e8a",                   # blue / teal
+            "c": "#b9aecf", "C": "#8a7fa8",                   # stone
+            "o": "#ff9a5a", "Y": "#fff3b0",                   # flame
+            "f": "#ffcf9e",                                   # skin
+            "p": "#ff4fd8",                                   # magenta
+            "l": "#b8fbff", "L": "#6ff7ff",                   # glass
+        },
+        "family": {"ui": ("#4b2a7b", "#b24bd6", "#1a0b2e")},
+        "text": "EMTGuesser",
+        "ramp": [(4, "G"), (10, "g"), (99, "y")],   # gold, pale on top
+        "shadow": "#ff4fd8",                        # neon
+    },
+    # Granite tiles; the logo is signal-red letters capped with snow, on an
+    # alpenglow-blue shadow.
+    "alpine": {
+        "keys": {
+            "k": "#1c1a24",
+            "g": "#ffd23f", "G": "#f4ead2", "y": "#f08a24",
+            "r": "#c8202e", "R": "#8a1620",
+            "w": "#ffffff", "W": "#b8c6d6",
+            "s": "#e8eef5", "S": "#7d8796",
+            "b": "#b07a45", "B": "#7a4a28",
+            "n": "#8cc657", "N": "#2f6b3a",
+            "u": "#2f6db5", "U": "#1d3f73",
+            "c": "#b8c6d6", "C": "#7d8796",
+            "o": "#f08a24", "Y": "#f4ead2",
+            "f": "#f2c39b",
+            "p": "#e86a9a",
+            "l": "#d4ecfa", "L": "#9cc8f0",
+        },
+        "family": {"ui": ("#545d6b", "#7d8796", "#1c1a24")},
+        "text": "EMTGuesser",
+        "ramp": [(3, "w"), (5, "s"), (11, "r"), (99, "R")],
+        "shadow": "#1d3f73",
+    },
+    # Gold on banner-red tiles; the logo in gold, on a red shadow.
+    "soviet": {
+        "keys": {
+            "k": "#1b1a1d",
+            "g": "#e6b62e", "G": "#e3d6b4", "y": "#c4662a",
+            "r": "#c3261f", "R": "#861812",
+            "w": "#f2efe6", "W": "#b9b4a6",
+            "s": "#d4dcd8", "S": "#6f8a98",
+            "b": "#a87c4c", "B": "#75502e",
+            "n": "#a3b264", "N": "#4a6634",
+            "u": "#a8c0c8", "U": "#46586e",
+            "c": "#b9b4a6", "C": "#8f8a7e",
+            "o": "#c4662a", "Y": "#e3d6b4",
+            "f": "#e2b48e",
+            "p": "#d49c94",
+            "l": "#d4dcd8", "L": "#a8c0c8",
+        },
+        "family": {"ui": ("#861812", "#c3261f", "#1b1a1d")},
+        "text": "EMTGuesser",
+        "ramp": [(4, "G"), (9, "g"), (99, "y")],
+        "shadow": "#861812",
+    },
+    # Gold on oak tiles; the logo illuminated: parchment to gold to flame,
+    # on a deep red shadow.
+    "medieval": {
+        "keys": {
+            "k": "#1e1a16",
+            "g": "#f0c840", "G": "#fde890", "y": "#f08030",
+            "r": "#b8282a", "R": "#7a1a1e",
+            "w": "#fbf7ea", "W": "#c8c0a8",
+            "s": "#ecdcb0", "S": "#6e6658",
+            "b": "#9a6a3a", "B": "#3e2716",
+            "n": "#78a848", "N": "#2e5a2a",
+            "u": "#4a7cc0", "U": "#2b4f8c",
+            "c": "#c8c0a8", "C": "#a09880",
+            "o": "#f08030", "Y": "#fde890",
+            "f": "#e8b890",
+            "p": "#6a3a8a",
+            "l": "#b8d8f0", "L": "#7fb0e0",
+        },
+        "family": {"ui": ("#6a4424", "#9a6a3a", "#1e1a16")},
+        "text": "EMTGuesser",
+        "ramp": [(4, "G"), (9, "g"), (99, "y")],
+        "shadow": "#7a1a1e",
+    },
+    # White on flag-blue tiles; the logo in red and white stripes on navy.
+    "murica": {
+        "keys": {
+            "k": "#1b1b22",
+            "g": "#f2c230", "G": "#ffffff", "y": "#f08a2a",
+            "r": "#b22234", "R": "#7a1420",
+            "w": "#ffffff", "W": "#c8c8c8",
+            "s": "#b8dcf8", "S": "#6a6a6a",
+            "b": "#7a4a2a", "B": "#4a2c18",
+            "n": "#8ac85a", "N": "#2e7a3a",
+            "u": "#7ab4ec", "U": "#4a8ad8",
+            "c": "#c8c8c8", "C": "#9a9a9a",
+            "o": "#f08a2a", "Y": "#ffffff",
+            "f": "#f0b890",
+            "p": "#ff5aa0",
+            "l": "#b8dcf8", "L": "#7ab4ec",
+        },
+        "family": {"ui": ("#3c3b6e", "#4a8ad8", "#1b1b22")},
+        "text": "EMTGuesser",
+        "ramp": [(2, "w"), (4, "r"), (6, "w"), (8, "r"), (10, "w"), (12, "r"), (99, "R")],
+        "shadow": "#22224a",
+    },
 }
-SHADOW = "#ff4fd8"                                    # the logo's neon drop shadow
+for _name, _lv in LEVELS.items():
+    _p = pal.PALETTES[_name]
+    pal.check(_lv["keys"], "icons %s keys" % _name, _p)
+    pal.check(_lv["family"], "icons %s family" % _name, _p)
+    pal.check([_lv["shadow"]], "icons %s shadow" % _name, _p)
+    assert set(_lv["keys"]) == set(LEVELS["vaporwave"]["keys"]), _name
+    assert all(k in _lv["keys"] for _, k in _lv["ramp"]), _name
 
-# Tile background by family: (fill, light bevel, dark bevel).
-FAMILY = {
-    "ui": ("#4b2a7b", "#b24bd6", "#1a0b2e"),
-}
-pal.check(PALETTE, "icons PALETTE")
-pal.check(FAMILY, "icons FAMILY")
-pal.check([SHADOW], "icons SHADOW")
+
 class Grid:
     def __init__(self, rows=None):
         self.g = [["."] * N for _ in range(N)]
@@ -319,8 +425,8 @@ ICONS = {
     "revert": (revert, "ui"),
 }
 
-def symbol(kind, grid, family):
-    fill, light, dark = FAMILY[family]
+def symbol(kind, grid, family, lv):
+    fill, light, dark = lv["family"][family]
     parts = [
         '<rect width="18" height="18" fill="%s"/>' % dark,
         '<rect width="17" height="17" fill="%s"/>' % light,
@@ -340,7 +446,7 @@ def symbol(kind, grid, family):
                 x += 1
             by_colour.setdefault(c, []).append("M%d %dh%dv1h-%dz" % (start + 1, y + 1, x - start, x - start))
     for c, d in by_colour.items():
-        parts.append('<path fill="%s" d="%s"/>' % (PALETTE[c], "".join(d)))
+        parts.append('<path fill="%s" d="%s"/>' % (lv["keys"][c], "".join(d)))
     return ('<symbol id="ico-%s" viewBox="0 0 18 18" shape-rendering="crispEdges">%s</symbol>'
             % (kind, "".join(parts)))
 
@@ -372,11 +478,13 @@ GLYPHS = {
     "F": ["#####", "#....", "#....", "####.", "#....", "#....", "#...."],
 }
 
-# Pixel titles: symbol id -> text. "logo" is the notecards' header title.
-TITLES = {"logo": "EMTGuesser"}
+# Pixel titles: symbol ids. "logo" is the notecards' header title; its words
+# are each level's "text".
+TITLES = ["logo"]
 
 
-def logo(text="EMTGuesser", sym="logo"):
+def logo(lv, sym="logo"):
+    text, keys, palette = lv["text"], lv["keys"], lv["palette"]
     rows = 7
     # Lay the letters out, one blank column between them.
     cols = []
@@ -399,7 +507,7 @@ def logo(text="EMTGuesser", sym="logo"):
             for yy in range(Z):
                 for xx in range(Z):
                     ay = y * Z + yy
-                    grid[ay + 1][x * Z + xx + 1] = "G" if ay < 4 else ("g" if ay < 10 else "y")
+                    grid[ay + 1][x * Z + xx + 1] = next(k for below, k in lv["ramp"] if ay < below)
     out = [r[:] for r in grid]
     for y in range(H):                              # ink outline (8 neighbours)
         for x in range(W):
@@ -413,10 +521,10 @@ def logo(text="EMTGuesser", sym="logo"):
         for x in range(W - 1):
             if out[y][x] != ".":
                 shadow[y + 1][x + 1] = "S"
-    flat = "".join(pal.code(PALETTE[out[y][x]] if out[y][x] != "." else SHADOW if shadow[y][x] != "." else None)
+    flat = "".join(pal.code(keys[out[y][x]] if out[y][x] != "." else lv["shadow"] if shadow[y][x] != "." else None, palette)
                    for y in range(H) for x in range(W))
     parts = []
-    for layer, colours in ((shadow, {"S": SHADOW}), (out, PALETTE)):
+    for layer, colours in ((shadow, {"S": lv["shadow"]}), (out, keys)):
         by = {}
         for y in range(H):
             x = 0
@@ -435,30 +543,41 @@ def logo(text="EMTGuesser", sym="logo"):
                   % (sym, W, H, "".join(parts)))
 
 
-def main():
-    symbols = [symbol(k, make(), fam) for k, (make, fam) in ICONS.items()]
+def build(name, lv):
+    """One level's icon and title symbols, and what the dev-art page needs."""
+    lv = dict(lv, palette=pal.PALETTES[name])
+    assert all(ch in GLYPHS for ch in lv["text"]), (name, lv["text"])
+    symbols = [symbol(k, make(), fam, lv) for k, (make, fam) in ICONS.items()]
     titles = {}
-    for sym, text in TITLES.items():
-        w, h, px, mark = logo(text, sym)
+    for sym in TITLES:
+        w, h, px, mark = logo(lv, sym)
         symbols.append(mark)
         titles[sym] = {"w": w, "h": h, "px": px}
-        print("%s: %d x %d art pixels" % (sym, w, h))
-    with open(OUT, "w", encoding="utf-8") as f:
-        f.write("/* Generated by tools/icons.py - do not edit by hand. Pixel-art icons and\n"
-                " * titles, as SVG symbols (#ico-<name>), injected by js/devart.js. */\n")
-        f.write("window.ICONS = %s;\n" % json.dumps("".join(symbols)))
-        # For the dev-art page: each icon's family and the logo's size in art px.
-        f.write("window.ICON_INFO = %s;\n" % json.dumps({
+        print("%s %s: %d x %d art pixels" % (name, sym, w, h))
+    return {
+        "svg": "".join(symbols),
+        # For the dev-art page: each icon's family, each title's size and
+        # art, each icon's outlined 16x16 art as palette codes, the tiles
+        # and the palette the codes index.
+        "info": dict(titles, **{
             "family": {k: fam for k, (make, fam) in ICONS.items()},
-            "logo": titles["logo"],
-            "titles": list(TITLES),
-            # For the pixel editor: each icon's outlined 16x16 art as palette
-            # codes (tools/palette.py), and the family tiles.
-            "px": {k: "".join(pal.code(PALETTE[c]) if c != "." else "." for row in make().outlined() for c in row)
+            "titles": TITLES,
+            "px": {k: "".join(pal.code(lv["keys"][c], lv["palette"]) if c != "." else "." for row in make().outlined() for c in row)
                    for k, (make, fam) in ICONS.items()},
-            "tiles": FAMILY,
-            "colours": pal.PALETTE}))
-    print("%d icons -> %s" % (len(symbols), os.path.relpath(OUT, ROOT)))
+            "tiles": lv["family"],
+            "colours": lv["palette"]}),
+    }
+
+
+def main():
+    assert set(LEVELS) == set(pal.PALETTES), "every scenery level needs its icons"
+    out = {name: build(name, lv) for name, lv in LEVELS.items()}
+    with open(OUT, "w", encoding="utf-8") as f:
+        f.write("/* Generated by tools/icons.py - do not edit by hand. Each scenery level's\n"
+                " * pixel-art icons and titles, as SVG symbols (#ico-<name>), injected by\n"
+                " * js/devart.js for the level in play. */\n")
+        f.write("window.ICON_LEVELS = %s;\n" % json.dumps(out))
+    print("%d levels x %d icons -> %s" % (len(out), len(ICONS) + len(TITLES), os.path.relpath(OUT, ROOT)))
 
 
 if __name__ == "__main__":

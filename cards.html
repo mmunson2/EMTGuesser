@@ -5,12 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-t="cards.title"></title>
 <link rel="stylesheet" href="css/styles.css">
+<script src="js/level.js"></script>
 </head>
 <body class="cards">
 <!-- The street behind the cards (js/scene.js): drawn, not read. -->
 <canvas id="scene" class="scene" aria-hidden="true"></canvas>
 <header class="bar">
   <h1 class="logo"><svg class="logo-art" role="img" data-t-aria-label="cards.title"><use href="#ico-logo"/></svg></h1>
+  <label class="bar-level"><span data-t="level.label"></span>
+    <select id="level" data-t-title="level.tip"></select></label>
   <button type="button" class="tile-btn bar-dev" id="dev-open" data-t-title="dev.link" data-t-aria-label="dev.link"><svg class="icon" aria-hidden="true"><use href="#ico-devart"/></svg></button>
 </header>
 <main>
@@ -25,6 +28,7 @@
       <div class="choices" id="start-sub"></div>
     </fieldset>
     <div class="modal-actions">
+      <button type="button" id="start-demo" data-t="demo.open" data-t-title="demo.openTip"></button>
       <button type="button" id="start-browse" data-t="browse.open" data-t-title="browse.openTip"></button>
       <button type="submit" class="primary" id="start-go" data-t="start.go"></button>
     </div>
@@ -90,6 +94,7 @@
       <div id="dev-index">
         <h2 id="dev-title" data-t="dev.title"></h2>
         <p class="sheet-line" data-t="dev.line"></p>
+        <div class="dev-levels" id="dev-levels" role="tablist" data-t-aria-label="level.label"></div>
         <div id="dev-list"></div>
         <div class="sheet-actions">
           <button type="button" id="dev-close" class="primary" data-t="dev.close"></button>

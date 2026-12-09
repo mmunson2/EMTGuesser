@@ -425,7 +425,7 @@ def play_desktop_cards(browser):
 
 
 PALETTE_CHECK = """() => {
-  const ok = new Set(SCENERY.colours);
+  const ok = new Set(EMT_SCENE.data.colours);   // the current level's palette
   const c = document.getElementById('scene'), g = c.getContext('2d');
   const d = g.getImageData(0, 0, c.width, c.height).data, bad = new Set();
   const hex = (i) => '#' + [d[i], d[i + 1], d[i + 2]].map((v) => v.toString(16).padStart(2, '0')).join('');
@@ -434,63 +434,97 @@ PALETTE_CHECK = """() => {
 }"""
 
 
-def play_scene(browser):
-    """cards.html's street (js/scene.js) and dev art page (js/devart.js):
-    every pixel of the scene, cruising and mid-burst, is in the palette;
+def play_demo(browser):
+    """The start screen's Art demo (js/scene.js demo()): the cards and header
+    go, the ambulance sets off for a house, the arrow keys change scenery
+    and restart the tour, and Esc brings the start screen back."""
+    problems = []
+    page = browser.new_page(viewport={"width": 1200, "height": 800})
+    page.on("pageerror", lambda e: problems.append(f"demo: page error: {e}"))
+    page.goto((ROOT / "cards.html").as_uri())
+    page.wait_for_function("window.EMT_SCENE")
+    page.evaluate("EMT_SCENE.setLevel('vaporwave')")
+    page.click("#start-demo")
+    shown = page.evaluate("[...document.body.children].filter(e => !e.matches('.scene, script') && e.getClientRects().length).length")
+    if shown:
+        problems.append(f"demo: {shown} things still show over the street")
+    if page.evaluate("[EMT_SCENE.demoing, EMT_SCENE.mode, EMT_SCENE.stop] + ''") != "true,trip,house":
+        problems.append("demo: doesn't set off for a house")
+    page.keyboard.press("ArrowRight")
+    if page.evaluate("[EMT_SCENE.level, EMT_SCENE.demoing, EMT_SCENE.stop, document.getElementById('level').value] + ''") != "alpine,true,house,alpine":
+        problems.append("demo: the arrow key doesn't change scenery and restart the tour")
+    page.keyboard.press("Escape")
+    if page.evaluate("[EMT_SCENE.demoing, EMT_SCENE.mode, document.getElementById('start-form').offsetParent !== null] + ''") != "false,cruise,true":
+        problems.append("demo: Esc doesn't end it and bring the start screen back")
+    page.evaluate("EMT_SCENE.setLevel('vaporwave')")
+    page.close()
+    return problems
+
+
+def play_scene(browser, level="vaporwave"):
+    """cards.html's street (js/scene.js) and dev art page (js/devart.js), in
+    one scenery level: every pixel of the scene, cruising and mid-burst, is
+    in the level's palette;
     the ambulance cruises, and in a quiz drives to a stop, waits there
     through a rescue (street still), and leaves on the next answer; the dev page lists
     every sprite; an edit is kept and applied on the next visit."""
     problems = []
     page = browser.new_page(viewport={"width": 1200, "height": 800})
-    page.on("pageerror", lambda e: problems.append(f"scene: page error: {e}"))
+    tag = "scene" if level == "vaporwave" else f"scene ({level})"
+    page.on("pageerror", lambda e: problems.append(f"{tag}: page error: {e}"))
     page.goto((ROOT / "cards.html").as_uri())
     page.wait_for_function("window.EMT_SCENE && window.DEVART_DEBUG")
     page.evaluate("localStorage.removeItem(DEVART_DEBUG.KEY)")
+    if page.evaluate(f"EMT_SCENE.setLevel('{level}'), EMT_SCENE.level") != level:
+        problems.append(f"{tag}: setLevel didn't change the level")
+    if page.evaluate("document.documentElement.dataset.level + '|' + document.getElementById('level').value") != f"{level}|{level}":
+        problems.append(f"{tag}: the page's data-level or the Scenery picker doesn't follow the level")
     bad = page.evaluate(PALETTE_CHECK)
     if bad:
-        problems.append(f"scene: colours outside tools/palette.py: {bad}")
+        problems.append(f"{tag}: colours outside tools/palette.py: {bad}")
     start = page.evaluate("EMT_SCENE.pos")
     page.wait_for_timeout(500)
     if page.evaluate("EMT_SCENE.pos") <= start:
-        problems.append("scene: the ambulance isn't driving")
+        problems.append(f"{tag}: the ambulance isn't driving")
     page.click("#start-go")
     if page.evaluate("EMT_SCENE.mode") != "trip":
-        problems.append("scene: starting a quiz didn't send the ambulance to a stop")
+        problems.append(f"{tag}: starting a quiz didn't send the ambulance to a stop")
     page.evaluate("EMT_SCENE.arrive()")
     if page.evaluate("EMT_SCENE.mode") != "scene":
-        problems.append("scene: the ambulance didn't stop for its rescue")
+        problems.append(f"{tag}: the ambulance didn't stop for its rescue")
     stopped = page.evaluate("EMT_SCENE.pos")
     for t in (0.3, 1.5, 3.0):                  # door open, walking out, at the door or wreck
         page.evaluate(f"EMT_SCENE.rescueAt({t})")
         page.wait_for_timeout(80)
         bad = page.evaluate(PALETTE_CHECK)
         if bad:
-            problems.append(f"scene: colours outside the palette {t}s into a rescue: {bad}")
+            problems.append(f"{tag}: colours outside the palette {t}s into a rescue: {bad}")
     if page.evaluate("EMT_SCENE.pos") != stopped:
-        problems.append("scene: the street moved during a rescue")
+        problems.append(f"{tag}: the street moved during a rescue")
     was = page.evaluate("EMT_SCENE.stop")
     page.click("#quiz-reveal")
     if page.evaluate("EMT_SCENE.reaction") != "wrong":
-        problems.append("scene: a shown answer didn't get the wrong-answer reaction")
+        problems.append(f"{tag}: a shown answer didn't get the wrong-answer reaction")
     for t in (0.2, 0.7):
         page.evaluate(f"EMT_SCENE.reactAt({t})")
         bad = page.evaluate(PALETTE_CHECK)
         if bad:
-            problems.append(f"scene: colours outside the palette in a reaction: {bad}")
-    if page.evaluate("EMT_SCENE.mode") != "trip" or page.evaluate("EMT_SCENE.loaded") != (was != "dropoff"):
-        problems.append("scene: answering didn't send the ambulance on with the patient picked up or dropped off")
+            problems.append(f"{tag}: colours outside the palette in a reaction: {bad}")
+    # (on, or calling in the round's helicopter after a pickup)
+    if page.evaluate("EMT_SCENE.mode") not in ("trip", "switch") or page.evaluate("EMT_SCENE.loaded") != (was != "dropoff"):
+        problems.append(f"{tag}: answering didn't send the ambulance on with the patient picked up or dropped off")
     page.evaluate("EMT_SCENE.arrive()")
     if page.evaluate("EMT_SCENE.loaded") and page.evaluate("EMT_SCENE.stop") != "dropoff":
-        problems.append("scene: with a patient on board, the next stop isn't a hospital")
+        problems.append(f"{tag}: with a patient on board, the next stop isn't a hospital")
     # The helicopter: up in the air (camera raised), down at a wreck, up to
     # a hospital roof; then back into the ambulance at a hospital, and into
     # the helicopter again at the next hospital the ambulance stops at.
     page.evaluate("EMT_SCENE.fly()")
     if page.evaluate("EMT_SCENE.vehicle") != "heli" or page.evaluate("EMT_SCENE.alt") < 100:
-        problems.append("scene: fly() didn't put the helicopter in the air")
+        problems.append(f"{tag}: fly() didn't put the helicopter in the air")
     bad = page.evaluate(PALETTE_CHECK)
     if bad:
-        problems.append(f"scene: colours outside the palette in flight: {bad}")
+        problems.append(f"{tag}: colours outside the palette in flight: {bad}")
     stops = []
     for _ in range(3):
         page.evaluate("EMT_SCENE.arrive(); EMT_SCENE.rescueAt(2.0)")
@@ -498,50 +532,86 @@ def play_scene(browser):
         stops.append((page.evaluate("EMT_SCENE.stop"), page.evaluate("EMT_SCENE.alt")))
         bad = page.evaluate(PALETTE_CHECK)
         if bad:
-            problems.append(f"scene: colours outside the palette at a helicopter's {stops[-1][0]}: {bad}")
+            problems.append(f"{tag}: colours outside the palette at a helicopter's {stops[-1][0]}: {bad}")
         if stops[-1][0] == "dropoff":
             break
         page.evaluate("EMT_SCENE.drive()")
     if ("wreck", 0) not in stops or not any(k == "dropoff" and a > 50 for k, a in stops):
-        problems.append(f"scene: the helicopter didn't land at a wreck and then on a hospital roof: {stops}")
+        problems.append(f"{tag}: the helicopter didn't land at a wreck and then on a hospital roof: {stops}")
     page.evaluate("EMT_SCENE.changeNext(); EMT_SCENE.drive()")
     if page.evaluate("EMT_SCENE.mode") != "switch":
-        problems.append("scene: the helicopter didn't hand over to the ambulance at the hospital")
+        problems.append(f"{tag}: the helicopter didn't hand over to the ambulance at the hospital")
     page.wait_for_timeout(500)
     bad = page.evaluate(PALETTE_CHECK)
     if bad:
-        problems.append(f"scene: colours outside the palette changing vehicles: {bad}")
+        problems.append(f"{tag}: colours outside the palette changing vehicles: {bad}")
     page.evaluate("EMT_SCENE.arrive()")
     if page.evaluate("EMT_SCENE.vehicle") != "amb" or page.evaluate("EMT_SCENE.alt") != 0:
-        problems.append("scene: changing at the hospital didn't put us back in the ambulance")
+        problems.append(f"{tag}: changing at the hospital didn't put us back in the ambulance")
+    # A round: the helicopter is called in once, early on, lands beside
+    # the parked ambulance and flies the patient on.
     took = page.evaluate("""() => {
       const S = EMT_SCENE;
-      for (let i = 0; i < 20; i++) {
-        S.changeNext(); S.drive();
-        if (S.mode === 'switch') { S.arrive(); return S.vehicle; }
+      S.round(10);
+      for (let i = 0; i < 6; i++) {
+        S.drive();
+        if (S.mode === 'switch') { S.arrive(); return S.vehicle + ':' + S.loaded + ':' + S.stop; }
         S.arrive();
       }
       return S.vehicle;
     }""")
-    if took != "heli":
-        problems.append("scene: the ambulance never took a hospital's helicopter")
+    if took != "heli:true:dropoff":
+        problems.append(f"{tag}: the helicopter wasn't called in early in a round ({took})")
     # The dev art page: one row per sprite, icon and title.
     page.click("#dev-open")
     rows = page.locator("#dev-list li").count()
     want = page.evaluate("Object.keys(DEVART_DEBUG.original).length")
     if rows != want:
-        problems.append(f"scene: dev art page lists {rows} sprites, not {want}")
-    # Edit the hydrant: a pixel in the top-left, used on the page.
-    page.locator("#dev-list li", has_text="scene-hydrant").click()
+        problems.append(f"{tag}: dev art page lists {rows} sprites, not {want}")
+    # Edit the lamp (every level has one): a pixel in the top-left, used on the page.
+    hydrant = ("" if level == "vaporwave" else level + "-") + "scene-lamp"
+    page.locator("#dev-list li", has_text=hydrant).click()
     if not page.is_visible("#pe-canvas"):
-        problems.append("scene: the pixel editor didn't open")
+        problems.append(f"{tag}: the pixel editor didn't open")
     page.evaluate("DEVART_DEBUG.ed.art.px[0] = 0")
     page.click("#pe-save")
     page.reload()
     page.wait_for_function("window.DEVART_DEBUG")
-    if not page.evaluate("!!DEVART_DEBUG.overrides['scene-hydrant'] && DEVART_DEBUG.overrides['scene-hydrant'].px[0] === 0"):
-        problems.append("scene: an edit wasn't kept for the next visit")
-    page.evaluate("localStorage.removeItem(DEVART_DEBUG.KEY)")
+    if not page.evaluate(f"!!DEVART_DEBUG.overrides['{hydrant}'] && DEVART_DEBUG.overrides['{hydrant}'].px[0] === 0"):
+        problems.append(f"{tag}: an edit wasn't kept for the next visit")
+    # The buttons and logo are this level's, in its palette, and the page's
+    # colours its theme's.
+    bad = page.evaluate("""() => {
+      const ok = new Set(EMT_SCENE.data.colours), bad = new Set();
+      document.querySelectorAll('symbol[id^=ico-] [fill]').forEach((e) => { if (!ok.has(e.getAttribute('fill'))) bad.add(e.getAttribute('fill')); });
+      return [...bad].slice(0, 8);
+    }""")
+    if bad:
+        problems.append(f"{tag}: buttons or logo in colours outside the level's palette: {bad}")
+    # The dev page's level tabs: one per level, this one picked; another
+    # switches the game, the theme, the buttons and logo, and lists only
+    # that level's art.
+    page.click("#dev-open")
+    levels = page.evaluate("EMT_SCENE.levels")
+    tabs = page.evaluate("[...document.querySelectorAll('#dev-levels [role=tab]')].map((b) => b.dataset.level + (b.getAttribute('aria-selected') === 'true' ? '*' : ''))")
+    if sorted(tabs) != sorted(l + ("*" if l == level else "") for l in levels):
+        problems.append(f"{tag}: the dev page's level tabs are {tabs}")
+    other = next(l for l in levels if l != level)
+    look = "() => [document.getElementById('ico-logo').innerHTML, document.getElementById('ico-pencil').innerHTML, getComputedStyle(document.documentElement).getPropertyValue('--accent')]"
+    before = page.evaluate(look)
+    page.click(f"#dev-levels [data-level='{other}']")
+    if page.evaluate("EMT_SCENE.level") != other:
+        problems.append(f"{tag}: the dev page's {other} tab didn't switch the level")
+    after = page.evaluate(look)
+    for name, b, a in zip(("logo", "pencil button", "theme accent"), before, after):
+        if a == b:
+            problems.append(f"{tag}: the {name} didn't change with the level")
+    ids = page.evaluate("[...document.querySelectorAll('#dev-list li code')].map((c) => c.textContent)")
+    mine = (lambda i: not any(i.startswith(l + "-") for l in levels)) if other == "vaporwave" else (lambda i: i.startswith(other + "-"))
+    stray = [i for i in ids if not mine(i)]
+    if stray or len(ids) != page.evaluate("Object.keys(DEVART_DEBUG.original).length"):
+        problems.append(f"{tag}: after switching to {other} the dev page lists {stray[:4] or len(ids)}")
+    page.evaluate("localStorage.removeItem(DEVART_DEBUG.KEY); localStorage.removeItem('emtguesser.level')")
     page.close()
     return problems
 
@@ -589,7 +659,7 @@ def main(gaps):
         result = page.evaluate(CHECKS, OVERLAYS)
         en = page.evaluate("Object.keys(I18N)")
         browser = page.context.browser
-        problems = play(page) + play_cards(browser) + play_desktop_cards(browser) + play_scene(browser) + play_tests(browser)
+        problems = play(page) + play_cards(browser) + play_desktop_cards(browser) + play_scene(browser) + play_scene(browser, 'alpine') + play_scene(browser, 'soviet') + play_scene(browser, 'medieval') + play_scene(browser, 'murica') + play_demo(browser) + play_tests(browser)
         errors = page.errors + result["errors"] + problems
     errors += [f"no {key} in en.js (used in index.html or viewer.js)"
                for key in sorted(static_keys() - set(en))]

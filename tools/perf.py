@@ -5,7 +5,7 @@
     make perf ARGS="--pixels <scratchpad>/scene.json"   # scene pixels: save, then compare
 
 Scene: ms per draw() of the notecards' street (js/scene.js) cruising in
-the country, in a city (skyline), at a rescue and in the air, after a
+the country, in a city, at a rescue and in the air, after a
 long drive (the street dealt far, as after an hour of play). Cards: the
 start screen, a deck and Browse over a full results history
 (js/stats.js). Viewer: load time to a usable body, and how many frames
@@ -52,7 +52,7 @@ def scene(browser, dpr):
     page.wait_for_function("window.EMT_SCENE")
     timed(page, "cruising at the start", DRAW)
     page.evaluate("EMT_SCENE.show('hospital')")
-    timed(page, "in a city (skyline, hospital)", DRAW)
+    timed(page, "in a city (hospital)", DRAW)
     # A long session: many trips, the street dealt far ahead.
     page.evaluate("for (let i = 0; i < 300; i++) { EMT_SCENE.drive(); EMT_SCENE.arrive(); }")
     print(f"  (after 300 stops: pos {page.evaluate('EMT_SCENE.pos')} art px)")

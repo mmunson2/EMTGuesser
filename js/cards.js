@@ -13,6 +13,15 @@
 
   const $ = (id) => document.getElementById(id);
   const q$ = (id) => $('quiz-' + id);
+
+  // The scenery level (js/scene.js): every sprite, colour and the cards' styling.
+  const levelSel = $('level'), scene = window.EMT_SCENE;
+  if (scene && scene.levels.length > 1) {
+    levelSel.replaceChildren(...scene.levels.map((id) =>
+      Object.assign(document.createElement('option'), { value: id, textContent: t('level.' + id), selected: id === scene.level })));
+    levelSel.addEventListener('change', () => scene.setLevel(levelSel.value));
+    window.addEventListener('emt-level', (e) => { levelSel.value = e.detail; });
+  } else levelSel.parentElement.hidden = true;
   const PHONE = navigator.userAgentData?.mobile || /Mobi|iPhone|iPod/.test(navigator.userAgent)
     || (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600);
   // Typed questions only, and on a phone not those about a highlighted part
@@ -176,6 +185,7 @@
     history = [];
     asked = 0;
     show('quiz');
+    window.EMT_SCENE?.round(deck.length);   // the helicopter comes once a round (js/scene.js)
     window.EMT_SCENE?.drive();   // off to the first stop while the first card is read
     nextQuestion();
   });
@@ -376,6 +386,32 @@
     browseFilter.focus();
   });
   $('browse-back').addEventListener('click', () => show('start'));
+
+  // The art demo (js/scene.js demo()): the street alone, every animation
+  // in turn. Arrow keys change the scenery; Esc or a click leaves.
+  const demoBtn = $('start-demo');
+  demoBtn.hidden = !scene || !scene.cruiseSpeed;   // reduced motion: nothing plays
+  function demoKey(e) {
+    if (e.key === 'Escape') endDemo();
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      const ids = scene.levels, i = ids.indexOf(scene.level);
+      scene.setLevel(ids[(i + (e.key === 'ArrowRight' ? 1 : ids.length - 1)) % ids.length]);
+    } else return;
+    e.preventDefault();
+  }
+  function endDemo() {
+    document.body.classList.remove('demo');
+    removeEventListener('keydown', demoKey);
+    removeEventListener('pointerdown', endDemo);
+    scene.demo(false);
+    show('start');
+  }
+  demoBtn.addEventListener('click', () => {
+    document.body.classList.add('demo');
+    scene.demo(true);
+    addEventListener('keydown', demoKey);
+    setTimeout(() => addEventListener('pointerdown', endDemo));   // not this click
+  });
 
   // For tools/check.py. Not used by the page itself.
   window.CARDS_DEBUG = { pool: POOL, chosen: pool, question: () => question, frame: () => frame, deck: () => deck, buildDeck };

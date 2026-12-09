@@ -1,6 +1,6 @@
-/* Dev art (cards.html): a page listing every sprite - the pixel titles,
- * the button icons (js/icons.js) and the street scenery and sky
- * (js/scenery.js) - with its size and the file name a replacement should
+/* Dev art (cards.html): a page listing every sprite of one scenery level -
+ * its pixel titles, button icons (js/icons.js) and street scenery and sky
+ * (js/scenery.js), with tabs to switch level - with its size and the file name a replacement should
  * use (<id>.png), and a pixel editor for each. Edits are kept in
  * localStorage (ART_KEY) and put into the running page at once (the
  * scene through EMT_SCENE.setArt, icons and titles as SVG symbols);
@@ -9,9 +9,28 @@
 (function () {
   'use strict';
 
-  var ICON_INFO = window.ICON_INFO || { family: {}, logo: { w: 0, h: 0 }, px: {}, tiles: {}, titles: [] };
-  var SCENE = window.SCENERY || { palette: {}, sprites: {}, sky: {} };
-  var SKY_ART = SCENE.sky || {};
+  // Everything shown is the current scenery level's (js/scene.js): its
+  // sprites, sky, buttons and titles, each level in its own palette. Ids
+  // are logo, icon-<name>, scene-<name>, sky-<name> in vaporwave and
+  // <level>-logo, <level>-icon-<name>... in the others, so a downloaded PNG
+  // says which level it's for.
+  var NO_ICONS = { svg: '', info: { family: {}, logo: { w: 0, h: 0 }, px: {}, tiles: {}, titles: [], colours: [] } };
+  function sceneData() {
+    return (window.EMT_SCENE && window.EMT_SCENE.data) || window.SCENERY_LEVELS?.vaporwave || { palette: {}, colours: [], sprites: {}, sky: {}, look: {} };
+  }
+  function sceneLevel() {
+    return (window.EMT_SCENE && window.EMT_SCENE.level) || document.documentElement.dataset.level || 'vaporwave';
+  }
+  function iconData() { var L = window.ICON_LEVELS || {}; return L[LEVEL] || L.vaporwave || NO_ICONS; }
+  /** A copy: edits resize the titles in it. */
+  function iconInfo() { return JSON.parse(JSON.stringify(iconData().info)); }
+  var LEVEL = sceneLevel(), SCENE = sceneData(), SKY_ART = SCENE.sky || {}, ICON_INFO = iconInfo();
+  /** This level's id for `base` (logo, icon-x, scene-x, sky-x), and back. */
+  function levelId(base) { return (LEVEL === 'vaporwave' ? '' : LEVEL + '-') + base; }
+  function baseOf(id) { return LEVEL !== 'vaporwave' && id.indexOf(LEVEL + '-') === 0 ? id.slice(LEVEL.length + 1) : id; }
+  function sceneId(kind, name) { return levelId(kind + '-' + name); }
+  /** [_, kind, name] of a scene or sky id of this level. */
+  function sceneOf(id) { return /^(scene|sky)-(.+)$/.exec(baseOf(id)); }
   var SCENE_SCALE = 3;           // the street's screen px per art px (js/scene.js, wide screens)
 
   // The icon symbols, once, for every <use href="#ico-..."> on the page.
@@ -19,7 +38,7 @@
   sprites.setAttribute('aria-hidden', 'true');
   sprites.style.position = 'absolute';
   sprites.style.width = sprites.style.height = '0';
-  sprites.innerHTML = window.ICONS || '';
+  sprites.innerHTML = iconData().svg;
   document.body.insertBefore(sprites, document.body.firstChild);
   function sizeLogo() {
     var svg = document.querySelector('.bar .logo-art');
@@ -40,13 +59,14 @@
    * (from the generated files) and may have an override drawn in the
    * editor, kept in localStorage and applied over the page's art. */
   var CODES = '0123456789abcdefghijklmnopqrstuv';
-  var COLOURS = SCENE.colours || ICON_INFO.colours || [];
-  var INK = 0;                    // COLOURS[0], the outline
+  var ICON_COLOURS = ICON_INFO.colours;
+  var INK = 0;                    // every palette's first colour, the outline
   var ART_KEY = 'emtguesser.art';
 
-  function blankArt(w, h) { var px = new Int8Array(w * h); px.fill(-1); return { w: w, h: h, px: px }; }
-  function artFromCodes(w, h, codes) {
-    var a = blankArt(w, h);
+  /** pal: the palette its indices are into. */
+  function blankArt(w, h, pal) { var px = new Int8Array(w * h); px.fill(-1); return { w: w, h: h, px: px, pal: pal }; }
+  function artFromCodes(w, h, codes, pal) {
+    var a = blankArt(w, h, pal || ICON_COLOURS);
     for (var i = 0; i < a.px.length; i++) a.px[i] = codes.charAt(i) === '.' ? -1 : CODES.indexOf(codes.charAt(i));
     return a;
   }
@@ -56,14 +76,14 @@
     return s;
   }
   function artFromSprite(sp) {    // a scenery/sky sprite: keys into SCENE.palette
-    var a = blankArt(sp.w, sp.h);
+    var a = blankArt(sp.w, sp.h, SCENE.colours);
     for (var i = 0; i < sp.px.length; i++) {
       var ch = sp.px.charAt(i);
-      a.px[i] = ch === '.' ? -1 : COLOURS.indexOf(SCENE.palette[ch]);
+      a.px[i] = ch === '.' ? -1 : SCENE.colours.indexOf(SCENE.palette[ch]);
     }
     return a;
   }
-  function copyArt(a) { return { w: a.w, h: a.h, px: new Int8Array(a.px) }; }
+  function copyArt(a) { return { w: a.w, h: a.h, px: new Int8Array(a.px), pal: a.pal }; }
   function artCanvas(a, scale) {
     var c = document.createElement('canvas'), g;
     scale = scale || 1;
@@ -71,7 +91,7 @@
     g = c.getContext('2d');
     for (var i = 0; i < a.px.length; i++) {
       if (a.px[i] < 0) continue;
-      g.fillStyle = COLOURS[a.px[i]];
+      g.fillStyle = a.pal[a.px[i]];
       g.fillRect((i % a.w) * scale, Math.floor(i / a.w) * scale, scale, scale);
     }
     return c;
@@ -88,7 +108,7 @@
         (by[c] = by[c] || []).push('M' + (s + ox) + ' ' + (y + oy) + 'h' + (x - s) + 'v1h-' + (x - s) + 'z');
       }
     }
-    return Object.keys(by).map(function (c) { return '<path fill="' + COLOURS[c] + '" d="' + by[c].join('') + '"/>'; }).join('');
+    return Object.keys(by).map(function (c) { return '<path fill="' + a.pal[c] + '" d="' + by[c].join('') + '"/>'; }).join('');
   }
   function iconMarkup(a, family) {   // as tools/icons.py's symbol(): bevelled tile, art inset 1px
     var tile = ICON_INFO.tiles[family] || ICON_INFO.tiles.other;
@@ -96,15 +116,23 @@
       '<rect x="1" y="1" width="16" height="16" fill="' + tile[0] + '"/>' + artPaths(a, 1, 1);
   }
 
-  /** Every editable sprite: id (the file name) -> its original art. */
+  /** Every editable sprite of this level: id (the file name) -> its original art. */
   var ART_ORIGINAL = {};
-  var TITLE_IDS = ICON_INFO.titles || [];   // the pixel titles (TITLES in tools/icons.py)
-  TITLE_IDS.forEach(function (k) {
-    if (ICON_INFO[k] && ICON_INFO[k].px) ART_ORIGINAL[k] = artFromCodes(ICON_INFO[k].w, ICON_INFO[k].h, ICON_INFO[k].px);
-  });
-  Object.keys(ICON_INFO.px || {}).forEach(function (k) { ART_ORIGINAL['icon-' + k] = artFromCodes(16, 16, ICON_INFO.px[k]); });
-  Object.keys(SCENE.sprites).forEach(function (k) { ART_ORIGINAL['scene-' + k] = artFromSprite(SCENE.sprites[k]); });
-  Object.keys(SKY_ART).forEach(function (k) { ART_ORIGINAL['sky-' + k] = artFromSprite(SKY_ART[k]); });
+  var TITLE_IDS = [];               // the pixel titles' base ids (TITLES in tools/icons.py)
+  function isTitle(id) { return TITLE_IDS.indexOf(baseOf(id)) >= 0; }
+  function isIcon(id) { return baseOf(id).indexOf('icon-') === 0; }
+  function originals() {
+    Object.keys(ART_ORIGINAL).forEach(function (id) { delete ART_ORIGINAL[id]; });
+    TITLE_IDS = ICON_INFO.titles || [];
+    TITLE_IDS.forEach(function (k) {
+      var ti = ICON_INFO[k];
+      if (ti && ti.px) ART_ORIGINAL[levelId(k)] = artFromCodes(ti.w, ti.h, ti.px, ICON_COLOURS);
+    });
+    Object.keys(ICON_INFO.px).forEach(function (k) { ART_ORIGINAL[levelId('icon-' + k)] = artFromCodes(16, 16, ICON_INFO.px[k], ICON_COLOURS); });
+    Object.keys(SCENE.sprites).forEach(function (k) { ART_ORIGINAL[sceneId('scene', k)] = artFromSprite(SCENE.sprites[k]); });
+    Object.keys(SKY_ART).forEach(function (k) { ART_ORIGINAL[sceneId('sky', k)] = artFromSprite(SKY_ART[k]); });
+  }
+  originals();
 
   function loadArt() {
     try { return JSON.parse(localStorage.getItem(ART_KEY)) || {}; } catch (e) { return {}; }
@@ -121,9 +149,11 @@
   /** Puts art into the running page: the scene's sprite or cloud, or the
    * icon / title SVG symbol. */
   function applyArt(id, a) {
-    var dash = id.indexOf('-'), group = dash < 0 ? id : id.slice(0, dash), name = id.slice(dash + 1);
-    if (group === 'scene' || group === 'sky') {
-      if (window.EMT_SCENE) window.EMT_SCENE.setArt(name, artCanvas(a), a.w, a.h);
+    if (!ART_ORIGINAL[id]) return;                   // another level's
+    var base = baseOf(id), dash = base.indexOf('-'), group = dash < 0 ? base : base.slice(0, dash), name = base.slice(dash + 1);
+    var sm = sceneOf(id);
+    if (sm) {
+      if (window.EMT_SCENE) window.EMT_SCENE.setArt(sm[2], artCanvas(a), a.w, a.h);
     } else if (group === 'icon') {
       var sym = document.getElementById('ico-' + name);
       if (sym) sym.innerHTML = iconMarkup(a, ICON_INFO.family[name]);
@@ -134,15 +164,31 @@
       if (group === 'logo') sizeLogo();
     }
   }
-  (function () {                                     // overrides saved on earlier visits
+  /** Overrides saved on earlier visits (for this level only). */
+  function applySaved() {
     var saved = loadArt();
+    Object.keys(artOverrides).forEach(function (id) { delete artOverrides[id]; });
     Object.keys(saved).forEach(function (id) {
       var s = saved[id];
       if (!ART_ORIGINAL[id] || !s || typeof s.px !== 'string' || s.px.length !== s.w * s.h) return;
-      artOverrides[id] = artFromCodes(s.w, s.h, s.px);
+      artOverrides[id] = artFromCodes(s.w, s.h, s.px, ART_ORIGINAL[id].pal);
       applyArt(id, artOverrides[id]);
     });
-  })();
+  }
+  applySaved();
+  // Another level: its sprites, palette and saved edits.
+  // Another level: its sprites, buttons, titles, palette and saved edits.
+  // (Work in the editor is the old level's; it's left unsaved.)
+  window.addEventListener('emt-level', function () {
+    if (ed) { ed.saved = artToCodes(ed.art) + ed.art.w; leaveEditor(); }
+    LEVEL = sceneLevel(); SCENE = sceneData(); SKY_ART = SCENE.sky || {};
+    ICON_INFO = iconInfo(); ICON_COLOURS = ICON_INFO.colours;
+    sprites.innerHTML = iconData().svg;
+    sizeLogo();
+    originals();
+    applySaved();
+    if (!dev.hidden) buildDev();
+  });
 
   /* ---- The list */
   function devRow(title, preview, size, note) {
@@ -199,20 +245,52 @@
     list.appendChild(ul);
   }
 
+  /** One tab per scenery level; picking one switches the whole game to it
+   * (js/scene.js), and the list to its art. */
+  function buildLevelTabs() {
+    var box = $('dev-levels'), all = window.EMT_SCENE ? window.EMT_SCENE.levels : [LEVEL];
+    box.textContent = '';
+    box.hidden = all.length < 2;
+    all.forEach(function (name) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.setAttribute('role', 'tab');
+      b.setAttribute('aria-selected', String(name === LEVEL));
+      b.tabIndex = name === LEVEL ? 0 : -1;
+      b.dataset.level = name;
+      b.textContent = t('level.' + name);
+      b.addEventListener('click', function () {
+        if (name === LEVEL || !window.EMT_SCENE) return;
+        window.EMT_SCENE.setLevel(name);
+        var now = $('dev-levels').querySelector('[data-level="' + name + '"]');
+        if (now) now.focus();
+      });
+      b.addEventListener('keydown', function (e) {   // arrows move between tabs
+        var step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+        if (!step) return;
+        e.preventDefault();
+        var next = box.children[(Array.prototype.indexOf.call(box.children, b) + step + all.length) % all.length];
+        next.click(); next = box.querySelector('[data-level="' + next.dataset.level + '"]'); if (next) next.focus();
+      });
+      box.appendChild(b);
+    });
+  }
+
   /** (Re)builds the list, so edits show. */
   function buildDev() {
     var list = $('dev-list');
     list.textContent = '';
+    buildLevelTabs();
     var info = ICON_INFO;
     devGroup(list, 'logo', TITLE_IDS.map(function (k) {
-      var row = devRow(k, devUse(k, info[k].w * 2, info[k].h * 2), t('dev.size', info[k]), t('dev.' + k));
+      var row = devRow(levelId(k), devUse(k, info[k].w * 2, info[k].h * 2), t('dev.size', info[k]), t('dev.' + k));
       row.classList.add('dev-wide');
       return row;
     }));
     devGroup(list, 'icons', Object.keys(info.family).map(function (k) {
-      return devRow('icon-' + k, devUse(k, 36, 36), t('dev.size', { w: 16, h: 16 }), t('dev.ui.' + k));
+      return devRow(levelId('icon-' + k), devUse(k, 36, 36), t('dev.size', { w: 16, h: 16 }), t('dev.ui.' + k));
     }));
-    ['vehicle', 'rescue', 'fx', 'city', 'town', 'street', 'country', 'parked'].forEach(function (role) {
+    ['vehicle', 'rescue', 'fx', 'city', 'town', 'street', 'country', 'far', 'parked'].forEach(function (role) {
       devGroup(list, role, Object.keys(SCENE.sprites).filter(function (k) {
         var r = SCENE.sprites[k].role;
         return r === role || role === 'vehicle' && (r === 'wheel' || r === 'rotor');
@@ -221,11 +299,11 @@
         var note = sp.frame ? t('dev.frame.' + sp.frame, { wheels: (sp.wheels || []).map(function (p) { return p.join(','); }).join(' · '),
           mast: String(sp.mast), tail: String(sp.tail), skid: sp.skid, door: sp.door })
           : t('dev.roles.' + sp.role);
-        return devRow('scene-' + k, devSprite('scene-' + k, SCENE_SCALE), t('dev.size', sp), note);
+        return devRow(sceneId('scene', k), devSprite(sceneId('scene', k), SCENE_SCALE), t('dev.size', sp), note);
       }));
     });
     devGroup(list, 'sky', Object.keys(SKY_ART).map(function (k) {
-      return devRow('sky-' + k, devSprite('sky-' + k, SCENE_SCALE), t('dev.size', SKY_ART[k]), t('dev.sky'));
+      return devRow(sceneId('sky', k), devSprite(sceneId('sky', k), SCENE_SCALE), t('dev.size', SKY_ART[k]), t('dev.sky'));
     }));
   }
 
@@ -260,20 +338,26 @@
   var PE_ZOOMS = [1, 2, 3, 4, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48];   // screen px per art pixel
   var PE_CANVAS_MAX = 8192;      // device px on the editor canvas's longer side (browsers' limit is about 16k)
 
-  (function buildPalette() {
+  /** The swatches: the palette of the art being edited. */
+  var shownPal = null;
+  function buildPalette(pal) {
+    if (pal === shownPal) return;
+    shownPal = pal;
     var box = $('pe-palette');
-    [-1].concat(COLOURS.map(function (c, i) { return i; })).forEach(function (i) {
+    box.textContent = '';
+    [-1].concat(pal.map(function (c, i) { return i; })).forEach(function (i) {
       var b = document.createElement('button');
       b.type = 'button';
       b.className = 'pe-swatch' + (i < 0 ? ' pe-clear' : '');
       b.setAttribute('role', 'radio');
       b.dataset.colour = i;
-      b.title = i < 0 ? t('pe.clear') : COLOURS[i];
-      if (i >= 0) b.style.background = COLOURS[i];
+      b.title = i < 0 ? t('pe.clear') : pal[i];
+      if (i >= 0) b.style.background = pal[i];
       b.addEventListener('click', function () { pickColour(i); });
       box.appendChild(b);
     });
-  })();
+  }
+  buildPalette(ICON_COLOURS);
   function pickColour(i) {
     peColour = i;
     Array.prototype.forEach.call($('pe-palette').children, function (b) {
@@ -295,12 +379,13 @@
   function openEditor(id) {
     var a = currentArt(id);
     ed = { id: id, art: a, saved: artToCodes(a) + a.w, undo: [], redo: [], zoom: 0 };
+    if (a.pal !== shownPal) { buildPalette(a.pal); pickColour(INK); }
     // Only the logo of the titles shows outside a finished run.
-    $('pe-play').hidden = TITLE_IDS.indexOf(id) >= 0 && id !== 'logo';
+    $('pe-play').hidden = isTitle(id) && baseOf(id) !== 'logo';
     $('dev-index').hidden = true;
     pe.hidden = false;
     $('pe-name').textContent = id + '.png';
-    var fixed = id.indexOf('icon-') === 0;            // icons are always 16x16
+    var fixed = isIcon(id);                           // icons are always 16x16
     $('pe-w').disabled = $('pe-h').disabled = fixed;
     peRefresh();
     $('pe-back').focus();
@@ -385,7 +470,7 @@
           g.fillStyle = (x + y) % 2 ? '#c9cfd8' : '#e6e9ee';
           g.fillRect(x * z, y * z, z, z);
         } else {
-          g.fillStyle = COLOURS[c];
+          g.fillStyle = a.pal[c];
           g.fillRect(x * z, y * z, z, z);
         }
       }
@@ -585,7 +670,7 @@
     var w = clamp(Math.round(+$('pe-w').value) || ed.art.w, 1, 256), h = clamp(Math.round(+$('pe-h').value) || ed.art.h, 1, 256);
     if (w === ed.art.w && h === ed.art.h) { peRefresh(); return; }
     snapshot();
-    var a = ed.art, b = blankArt(w, h);
+    var a = ed.art, b = blankArt(w, h, a.pal);
     for (var y = 0; y < h; y++) {
       var sy = a.h - h + y;
       if (sy < 0 || sy >= a.h) continue;
@@ -607,10 +692,10 @@
       f.appendChild(c);
       box.appendChild(f);
     }
-    if (id.indexOf('icon-') === 0) {
+    if (isIcon(id)) {
       [2, 1].forEach(function (s) {
         var c = document.createElement('canvas'), g = c.getContext('2d');
-        var tile = ICON_INFO.tiles[ICON_INFO.family[id.slice(5)]] || ICON_INFO.tiles.ui;
+        var tile = ICON_INFO.tiles[ICON_INFO.family[baseOf(id).slice(5)]] || ICON_INFO.tiles.ui;
         c.width = c.height = 18 * s;
         g.fillStyle = tile[2]; g.fillRect(0, 0, 18 * s, 18 * s);
         g.fillStyle = tile[1]; g.fillRect(0, 0, 17 * s, 17 * s);
@@ -620,18 +705,19 @@
       });
       return;
     }
-    var title = TITLE_IDS.indexOf(id) >= 0, s = title ? 2 : SCENE_SCALE;
+    var sm = sceneOf(id), title = isTitle(id), s = title ? 2 : SCENE_SCALE;
     var c = document.createElement('canvas'), g = c.getContext('2d');
-    var ground = title || id.indexOf('sky-') === 0 ? 0 : 6;
+    var ground = title || (sm && sm[1] === 'sky') ? 0 : 6;
     c.width = a.w * s + 16; c.height = (a.h + ground) * s + 8;
-    g.fillStyle = title ? '#1a0b2e' : '#7a3fb0';
+    var look = SCENE.look || {}, sky = look.sky || ['#7a3fb0'];
+    g.fillStyle = title ? ICON_COLOURS[0] : sky[Math.floor(sky.length * 0.6)];
     g.fillRect(0, 0, c.width, c.height);
-    if (ground) { g.fillStyle = '#5d5478'; g.fillRect(0, (a.h - 1) * s + 8, c.width, c.height); }
+    if (ground) { g.fillStyle = look.sidewalk || '#5d5478'; g.fillRect(0, (a.h - 1) * s + 8, c.width, c.height); }
     g.drawImage(artCanvas(a, s), 8, 8);
     // The ambulance with its wheels on (the first wheel frame, as used).
-    var sp = SCENE.sprites[id.slice(6)], wheel = SCENE.sprites.wheel1;
-    if (id.indexOf('scene-') === 0 && sp.wheels && wheel) {
-      var wc = artCanvas(currentArt('scene-wheel1'), s);
+    var sp = sm && sm[1] === 'scene' && SCENE.sprites[sm[2]], wheel = SCENE.sprites.wheel1;
+    if (sp && sp.wheels && wheel) {
+      var wc = artCanvas(currentArt(sceneId('scene', 'wheel1')), s);
       sp.wheels.forEach(function (p) {
         g.drawImage(wc, 8 + (p[0] - Math.floor(wheel.w / 2)) * s, 8 + (p[1] - Math.floor(wheel.h / 2)) * s);
       });
@@ -675,7 +761,8 @@
     var id = ed.id;
     pe.hidden = true; $('dev-index').hidden = false; ed = null;
     dev.hidden = true;
-    if (window.EMT_SCENE && /^scene-|^sky-/.test(id)) window.EMT_SCENE.show(id.replace(/^\w+-/, ''));
+    var sm = sceneOf(id);
+    if (window.EMT_SCENE && sm) window.EMT_SCENE.show(sm[2]);
   });
 
   // For tools/check.py.

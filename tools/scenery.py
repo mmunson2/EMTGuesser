@@ -3,8 +3,19 @@
 
     python3 tools/scenery.py            # or: make scenery
 
+Every scenery **level** (`LEVELS`) swaps all of it: its own 32-colour
+palette (tools/palette.py PALETTES), sprites, sky sprites and `LOOK` (the
+sky, sun, mountain ranges, road and shore colours that js/scene.js
+paints, and which beat tree stands between the lamps). This file is the
+builder and the **vaporwave** level; tools/alpine.py is the **Alpine** one.
+A level keeps the sprite names js/scene.js asks for (hospital, clinic,
+house_*, lamp, power_pole, wreck, ambulance*, helicopter*, wheel1/2,
+rotor1-3, tail_rotor1/2, heli_door, medic1/2, stretcher*, rear_door,
+fx_*, and its LOOK's `tree`); their sizes and anchors (wheels, door, pad,
+...) are its own.
+
 The notecards (cards.html) stand in front of a side-scrolling town: sky,
-far hills and a skyline, then a street of buildings on a sidewalk, and a
+far hills, then a street of buildings on a sidewalk, and a
 road where the ambulance drives a stretch each time a card is answered.
 This file draws the sprites (small palette-indexed grids, built with
 drawing helpers) and says what each is for; js/scene.js lays the street
@@ -29,6 +40,7 @@ open country between towns and cities, and the two never mix):
 import json
 import math
 import os
+import re
 
 import palette
 
@@ -55,6 +67,32 @@ PALETTE = {                           # all from tools/palette.py
     "q": "#ffcf9e",                   # skin
 }
 palette.check(PALETTE, "scenery PALETTE")
+
+# What js/scene.js paints around the sprites (every colour from this
+# level's palette). Ranges far to near: each a sum of triangle waves
+# `amp` times the usual height, `stretch` times as wide, standing `rise`
+# above the base at its lowest, sliding at `depth` of the road's pace;
+# `snow` caps it above `snowline` (art px over the base), `shade` fills
+# its slopes facing away from the sun, `rough` roughs up the ridge.
+LOOK = {
+    "page": "#2d1b4e",                                # the page behind the canvas
+    "sky": ["#1a0b2e", "#2d1b4e", "#4b2a7b", "#7a3fb0", "#b24bd6", "#ff4fd8", "#ff77c8", "#ff9a5a"],
+    "stars": ["#ffffff", "#ffb3e1", "#b8fbff"], "star_count": 110,
+    "sun": {"colours": ["#fff3b0", "#ffd36e", "#ff9a5a", "#ff77c8", "#ff4fd8"], "slices": True,
+            "share": 0.14, "r": [16, 42], "x": 0.62, "y": 1.1},
+    "clouds": 6,
+    "ranges": [
+        {"fill": "#4b2a7b", "ridge": "#00e5ff", "rise": 40, "depth": 0.06, "seed": 0.3},
+        {"fill": "#2d1b4e", "ridge": "#ff4fd8", "rise": 20, "depth": 0.15, "seed": 1.1},
+    ],
+    "verge": "#4b2a7b", "grit": "#7a3fb0",
+    "sidewalk": "#5d5478", "joint": "#3b3552", "walk_edge": "#00e5ff",
+    "curb": "#2d1b4e", "road": "#3b3552", "centre": "#ffd36e", "road_edge": "#ff4fd8",
+    "sand": "#ffcf9e", "flecks": ["#ff9a5a"], "surf": "#b8fbff",
+    "sea": ["#00a8c6", "#0b6e8a", "#12324f"], "glints": ["#b8fbff", "#ff77c8", "#ffd36e", "#6ff7ff"],
+    "wire": "#1a0b2e", "smoke": ["#b9aecf", "#8a7fa8"],
+    "tree": "palm", "tree_share": {"town": 0.75, "city": 0.3},
+}
 
 
 class Sprite:
@@ -107,9 +145,9 @@ class Sprite:
         self.g = out
         return self
 
-    def data(self):
+    def data(self, keys=None):
         px = "".join("".join(r) for r in self.g)
-        bad = set(px) - set(PALETTE) - {"."}
+        bad = set(px) - set(keys or PALETTE) - {"."}
         if bad:
             raise SystemExit("sprite uses keys not in PALETTE: %s" % "".join(sorted(bad)))
         return {"w": self.w, "h": self.h, "px": px}
@@ -270,12 +308,12 @@ def heli_door():
     return s
 
 
-def rotor(length):
+def rotor(length, tip="p"):
     """The main rotor seen side-on: one blade's span, shortened as it turns."""
     s = Sprite(length, 2)
     s.rect(0, 0, length - 1, 0, "c"); s.rect(0, 1, length - 1, 1, "C")
     if length > 30:
-        s.rect(0, 0, 1, 1, "p"); s.rect(length - 2, 0, length - 1, 1, "p")   # neon tips
+        s.rect(0, 0, 1, 1, tip); s.rect(length - 2, 0, length - 1, 1, tip)   # painted tips
     s.rect(length // 2 - 2, 0, length // 2 + 1, 1, "d")
     return s
 
@@ -534,6 +572,61 @@ def car(body, shade):
     return draw
 
 
+def wedge(body, shade):
+    """An 80s wedge supercar: a knife-edge nose with pop-up lamps, a low
+    glass canopy, side strakes, a neon stripe."""
+    def draw():
+        s = Sprite(36, 11)
+        for x in range(1, 35):                                 # the wedge: tall at the back
+            top = 3 + (x * 3) // 34
+            s.rect(x, top, x, 8, body)
+        for y, (a, b) in enumerate(((14, 19), (12, 22), (10, 25))):   # the canopy, raked
+            s.rect(a, y, b, y, body)
+        s.rect(13, 1, 21, 2, "g"); s.rect(12, 2, 12, 2, "g"); s.rect(17, 1, 17, 2, body)
+        for x in range(6, 12, 2):
+            s.rect(x, 5, x, 6, shade)                          # strakes
+        s.rect(1, 7, 34, 7, "p")
+        s.rect(1, 8, 34, 8, shade)
+        s.rect(28, 4, 30, 4, "w")                              # lamps popped up
+        s.rect(1, 3, 3, 3, shade); s.px(1, 4, "r")             # the wing
+        for cx in (7, 28):
+            s.disc(cx + 0.5, 8.5, 2.4, "n"); s.px(cx, 8, "c")
+        return s
+    return draw
+
+
+def convertible(body, shade):
+    """A soft-top down: a windscreen frame, two heads, a rolled hood."""
+    def draw():
+        s = Sprite(32, 13)
+        s.rect(1, 5, 30, 10, body); s.rect(1, 10, 30, 10, shade)
+        s.rect(7, 4, 10, 4, "S")                               # the hood, folded
+        s.rect(20, 1, 20, 4, "S"); s.rect(21, 2, 21, 4, "g")   # the windscreen
+        s.rect(12, 2, 14, 4, "q"); s.rect(12, 1, 14, 1, "y")   # two heads
+        s.rect(16, 2, 18, 4, "q"); s.rect(16, 1, 18, 1, "B")
+        s.rect(1, 7, 30, 7, "w")
+        s.px(30, 6, "y"); s.px(1, 6, "r")
+        for cx in (7, 24):
+            s.disc(cx + 0.5, 10.5, 2.6, "n"); s.px(cx, 10, "c")
+        return s
+    return draw
+
+
+def minivan(body, shade):
+    """A boxy 80s people carrier with wood-grain sides."""
+    def draw():
+        s = Sprite(34, 15)
+        s.rect(2, 0, 25, 5, body); s.rect(26, 2, 28, 5, body); s.px(26, 1, body)
+        s.rect(3, 1, 8, 4, "g"); s.rect(10, 1, 16, 4, "g"); s.rect(18, 1, 24, 4, "g"); s.rect(26, 2, 27, 4, "g")
+        s.rect(1, 6, 32, 11, body); s.rect(1, 11, 32, 11, shade)
+        s.rect(2, 7, 25, 9, "b"); s.rect(2, 8, 25, 8, "t")     # wood-grain panel
+        s.px(32, 7, "y"); s.px(1, 7, "r")
+        for cx in (7, 26):
+            s.disc(cx + 0.5, 11.5, 2.6, "n"); s.px(cx, 11, "c")
+        return s
+    return draw
+
+
 # ------------------------------------------------------------- city high-rises
 def tower():
     """A slim glass tower with a neon magenta spine and an antenna."""
@@ -654,6 +747,78 @@ def wreck():
         s.px(x, 14, "c")                                       # glass on the road
     s.px(1, 9, "o")                                            # hazard lamp
     return s
+
+
+def crashed(draw, flip=False):
+    """A level's own parked car (`draw`, facing right) as a wreck: the front
+    crumpled with the bonnet sprung, the glass dark and cracked, the front
+    wheel knocked off and lying by it, glass on the road and a hazard lamp
+    at the back; or (`flip`) overturned on its roof, wheels in the air.
+    Uses only keys every level's palette has (k n w c G g o)."""
+    def make():
+        car = draw()
+        g = [row[:] for row in car.g]
+        if flip:
+            g = g[::-1]
+            while g and all(c == "." for c in g[-1]):           # roof down on the road
+                g = [["."] * car.w] + g[:-1]
+        cols = [x for x in range(car.w) if any(r[x] != "." for r in g)]
+        x0, x1 = cols[0], cols[-1]
+        counts = {}
+        for r in g:
+            for c in r:
+                if c not in ".nkgGm":
+                    counts[c] = counts.get(c, 0) + 1
+        body = max(counts, key=counts.get) if counts else "c"
+        top = lambda x: next((y for y in range(len(g)) if g[y][x] != "."), len(g))
+        out = Sprite(car.w + 6, len(g) + 2)
+        for y, r in enumerate(g):
+            for x, c in enumerate(r):
+                if c in "gm":                                   # dark glass, cracked
+                    c = "w" if (x - y) % 5 == 0 or (x + y) % 7 == 0 else "G"
+                out.px(x, y + 2, c)
+        h = out.h
+        if not flip:
+            # Front wheel off: its tyre pixels in the front half go, and it lies flat ahead.
+            gone = [(x, y) for y in range(h - 6, h) for x in range((x0 + x1) // 2 + 2, x1 + 1)
+                    if out.g[y][x] == "n" or out.g[y][x - 1] == "n" and x + 1 < out.w and out.g[y][x + 1] == "n"]
+            for x, y in gone:
+                out.g[y][x] = "." if y >= h - 3 else body
+            out.rect(x1 - 3, h - 2, x1 + 1, h - 1, "n")
+            shade = out.g[h - 4][x0 + 3] if out.g[h - 4][x0 + 3] not in ".nkc" else body
+            for i, d in enumerate((4, 3, 3, 2, 1, 1)):            # the nose, pushed in and down
+                x = x1 - i
+                t = top(x) + 2
+                for y in range(t, t + d):
+                    out.px(x, y, ".")
+                for y in range(t + d, h - 2):
+                    if out.g[y][x] not in ".n" and (i < 2 or (x + y) % 3 == 0):
+                        out.px(x, y, shade)                     # folds
+            out.rect(x1 - 1, h - 3, x1, h - 3, ".")
+            bx = x1 - 7                                         # the bonnet, sprung up at its back edge
+            bt = top(bx) + 2
+            for i in range(4):
+                out.px(bx + i, bt - 1 - (3 - i) // 2, body)
+        else:
+            out.px(x1 - 2, 1, "n"); out.px(x0 + 4, 0, "n")      # bits flung off
+        for x in (x1 + 2, x1 + 4, x1 + 5):
+            out.px(x, h - 1, "c")                               # glass on the road
+        out.px(x0, h - 5, "o")                                  # hazard lamp
+        return out
+    return make
+
+
+def wrecks_of(cars, flips=(), front=True):
+    """Wreck sprites (role rescue) from a level's parked cars: {name: draw}
+    -> {wreck_<name>: ...} crumpled (unless not `front`), and
+    wreck_<name>_roof overturned for the names in `flips`."""
+    table = {}
+    for name, draw in cars.items():
+        if front:
+            table["wreck_" + name] = (crashed(draw), 0, "rescue")
+        if name in flips:
+            table["wreck_" + name + "_roof"] = (crashed(draw, True), 0, "rescue")
+    return table
 
 
 def clinic():
@@ -843,7 +1008,7 @@ SPRITES = {
     "shrub": (shrub, 4, "country"),
     "billboard": (billboard, 1, "country"),
     "road_sign": (road_sign, 1, "country"),
-    "power_pole": (power_pole, 0, "country"),   # placed on a beat, wires between
+    "power_pole": (power_pole, 0, "country", {"wires": [[-6, 2], [6, 2]]}),   # placed on a beat; wires (dx from its middle, dy from its top)
     "palm": (palm, 0, "street"),            # placed on a beat, between lamps
     "lamp": (lamp, 0, "street"),            # placed on a beat, not picked
     "hydrant": (hydrant, 2, "street"),
@@ -853,6 +1018,10 @@ SPRITES = {
     "car_blue": (car("u", "U"), 3, "parked"),
     "car_red": (car("r", "R"), 2, "parked"),
     "car_white": (car("w", "W"), 2, "parked"),
+    "car_wedge": (wedge("r", "R"), 2, "parked"),
+    "car_wedge_white": (wedge("w", "W"), 1, "parked"),
+    "car_convertible": (convertible("e", "E"), 2, "parked"),
+    "car_minivan": (minivan("c", "C"), 1, "parked"),
     "ambulance": (lambda: ambulance(None), 0, "vehicle", {"frame": "parked", "wheels": WHEELS}),
     "ambulance_flash1": (lambda: ambulance(1), 0, "vehicle", {"frame": "flash", "wheels": WHEELS}),
     "ambulance_flash2": (lambda: ambulance(2), 0, "vehicle", {"frame": "flash", "wheels": WHEELS}),
@@ -881,24 +1050,60 @@ SPRITES = {
     "wheel2": (lambda: wheel(1), 0, "wheel"),
 }
 
+# Crashes of its own cars (crashed()), beside the hand-drawn `wreck`.
+SPRITES.update(wrecks_of({"car": car("u", "U"), "wedge": wedge("w", "W"), "convertible": convertible("e", "E"),
+                          "minivan": minivan("c", "C")}, flips=("car", "minivan")))
 
-def main():
+
+# Sprite names js/scene.js draws by name, so every level must have them.
+NEEDED = ["hospital", "clinic", "lamp", "power_pole", "ambulance", "ambulance_flash1",
+          "ambulance_flash2", "helicopter", "helicopter_flash1", "helicopter_flash2", "heli_door",
+          "rotor1", "rotor2", "rotor3", "tail_rotor1", "tail_rotor2", "wheel1", "wheel2", "medic1",
+          "medic2", "stretcher", "stretcher_patient", "rear_door", "fx_heart", "fx_heart_half",
+          "fx_heart_broken", "fx_sparkle", "fx_sparkle_small", "fx_cross"]
+
+
+def build(level, keys, colours, sprite_table, sky_table, look):
+    """One level's data for js/scenery.js, checked against its palette."""
+    palette.check(keys, level + " keys", colours)
+    palette.check(look, level + " LOOK", colours)
+    missing = [n for n in NEEDED + [look["tree"]] if n not in sprite_table]
+    assert not missing, "%s: no sprite for %s" % (level, ", ".join(missing))
+    assert any(n.startswith("house_") for n in sprite_table), level + ": no house_ sprite for pickups"
+    assert any(re.match(r"wreck(_|$)", n) for n in sprite_table), level + ": no wreck or wreck_ sprite for pickups"
     sprites = {}
-    for name, (draw, weight, role, *extra) in SPRITES.items():
+    for name, (draw, weight, role, *extra) in sprite_table.items():
         extra = dict(extra[0]) if extra else {}
         art = draw().outline() if extra.pop("outline", True) else draw()
-        d = art.data()
+        d = art.data(keys)
         d.update({"weight": weight, "role": role})
         d.update(extra)
         sprites[name] = d
-    sky = {name: draw().data() for name, draw in SKY.items()}
-    data = {"palette": PALETTE, "colours": palette.PALETTE, "sprites": sprites, "sky": sky}
+    sky = {name: draw().data(keys) for name, draw in sky_table.items()}
+    return {"palette": keys, "colours": colours, "sprites": sprites, "sky": sky, "look": look}
+
+
+def main():
+    import alpine
+    import soviet
+    import medieval
+    import murica
+    levels = {
+        "vaporwave": build("vaporwave", PALETTE, palette.PALETTES["vaporwave"], SPRITES, SKY, LOOK),
+        "alpine": build("alpine", alpine.PALETTE, palette.PALETTES["alpine"], alpine.SPRITES, alpine.SKY, alpine.LOOK),
+        "soviet": build("soviet", soviet.PALETTE, palette.PALETTES["soviet"], soviet.SPRITES, soviet.SKY, soviet.LOOK),
+        "medieval": build("medieval", medieval.PALETTE, palette.PALETTES["medieval"], medieval.SPRITES, medieval.SKY, medieval.LOOK),
+        "murica": build("murica", murica.PALETTE, palette.PALETTES["murica"], murica.SPRITES, murica.SKY, murica.LOOK),
+    }
     with open(OUT, "w", encoding="utf-8") as f:
         f.write("/* Generated by tools/scenery.py - do not edit by hand. Pixel-art street\n"
-                " * scenery for the notecards: palette, sprites (row-major palette keys,\n"
-                " * '.' clear) and their roles. Laid out and drawn by js/scene.js. */\n")
-        f.write("window.SCENERY = %s;\n" % json.dumps(data, separators=(",", ":")))
-    print("%d sprites -> %s" % (len(sprites), os.path.relpath(OUT, ROOT)))
+                " * scenery for the notecards, one entry per level: palette, sprites\n"
+                " * (row-major palette keys, '.' clear) and their roles, sky sprites and the\n"
+                " * look (colours and shapes js/scene.js paints). Drawn by js/scene.js. */\n")
+        f.write("window.SCENERY_LEVELS = %s;\n" % json.dumps(levels, separators=(",", ":")))
+    for name, d in levels.items():
+        print("%s: %d sprites" % (name, len(d["sprites"])))
+    print("-> %s" % os.path.relpath(OUT, ROOT))
 
 
 if __name__ == "__main__":
