@@ -3,6 +3,7 @@
     make perf                 # everything
     make perf ARGS="--scene"  # one section: --scene, --cards, --viewer
     make perf ARGS="--pixels <scratchpad>/scene.json"   # scene pixels: save, then compare
+    make perf ARGS="--profile \"EMT_SCENE.setLevel('seattle'); EMT_SCENE.setWeather('stormy')\""
 
 Scene: ms per draw() of the notecards' street (js/scene.js) cruising in
 the country, in a city, at a rescue and in the air, after a
@@ -15,6 +16,9 @@ compare runs with each other, not with a real browser.
 --pixels draws the scene in fixed states (clock and dice frozen) and saves
 a hash of each; run it again after a change to the drawing, and it lists
 the states whose pixels differ, to prove a speedup changed nothing seen.
+
+--profile runs the setup JS, then samples draw() at 2x and lists the
+functions by self time (in software, the raster shows as getImageData).
 """
 
 import argparse
@@ -34,9 +38,10 @@ TIME = r"""([fn, n]) => {
 }"""
 
 
-# A draw, then a one-pixel read so the canvas is really painted (Chrome
+# A draw, then a one-pixel read so the canvases are really painted (Chrome
 # defers a 2D canvas's drawing until something needs the pixels).
-DRAW = "EMT_SCENE.draw(); document.getElementById('scene').getContext('2d').getImageData(0, 0, 1, 1)"
+DRAW = ("EMT_SCENE.draw(); document.querySelectorAll('canvas.scene')"
+        ".forEach((c) => c.getContext('2d').getImageData(0, 0, 1, 1))")
 
 
 def timed(page, label, fn, n=40):
@@ -73,6 +78,12 @@ def scene(browser, dpr):
     timed(page, "seattle at night, 400 frames on", DRAW, n=400)
     page.evaluate("EMT_SCENE.setHour(12); EMT_SCENE.setWeather('stormy')")
     timed(page, "seattle in a storm (rain drawn live)", DRAW)
+    timed(page, "  its rain alone (every frame while it rains)",
+          "EMT_SCENE.drawRain(); document.getElementById('scene-rain').getContext('2d').getImageData(0, 0, 1, 1)", 200)
+    # A change of weather builds that scene's canvases (then kept): a
+    # stall of a frame or two the first time, nothing the next.
+    page.evaluate("EMT_SCENE.setWeather('clear')")
+    timed(page, "a change of weather, storm and back", DRAW.replace("EMT_SCENE.draw()", "EMT_SCENE.setWeather('stormy'); EMT_SCENE.setWeather('clear')"), 10)
     page.evaluate("EMT_SCENE.setWeather(null); EMT_SCENE.setHour(null); EMT_SCENE.setLevel('vaporwave')")
     page.close()
 
@@ -144,6 +155,14 @@ STATES = {
     "air": "EMT_SCENE.fly(); EMT_SCENE.drive()",
     "landed": "EMT_SCENE.arrive(); EMT_SCENE.rescueAt(3)",
     "far": "for (let i = 0; i < 60; i++) { EMT_SCENE.drive(); EMT_SCENE.arrive(); } EMT_SCENE.rescueAt(1)",
+    # Seattle's light and weather (the clock pinned).
+    "seattle day": "EMT_SCENE.setLevel('seattle'); EMT_SCENE.setHour(12); EMT_SCENE.setWeather('clear'); EMT_SCENE.show('hospital')",
+    "seattle golden": "EMT_SCENE.setHour(19.6)",
+    "seattle night": "EMT_SCENE.setHour(23)",
+    "seattle rain night": "EMT_SCENE.setWeather('rainy')",
+    "seattle cloudy": "EMT_SCENE.setHour(12); EMT_SCENE.setWeather('cloudy')",
+    "seattle storm": "EMT_SCENE.setWeather('stormy'); EMT_SCENE.draw(); EMT_SCENE.draw()",
+    "seattle storm air": "EMT_SCENE.fly(); EMT_SCENE.drive(); EMT_SCENE.draw()",
 }
 
 
@@ -159,8 +178,9 @@ def pixels(browser, out):
             page.goto(CARDS_HTML.as_uri())
             page.wait_for_function("window.EMT_SCENE")
             for name, js in STATES.items():
-                url = page.evaluate("(js) => { new Function(js)(); EMT_SCENE.draw();"
-                                    " return document.getElementById('scene').toDataURL(); }", js)
+                url = page.evaluate("(js) => { new Function(js)(); EMT_SCENE.draw(); return [...document"
+                                    ".querySelectorAll('canvas.scene')].filter((c) => c.style.display !== 'none')"
+                                    ".map((c) => c.toDataURL()).join(); }", js)
                 got[f"{name} {size[0]}x{size[1]}@{dpr}"] = hashlib.sha1(url.encode()).hexdigest()
             page.close()
     path = Path(out)
@@ -174,12 +194,42 @@ def pixels(browser, out):
     return 0
 
 
+def profile(browser, setup, n=300):
+    """The draw()'s hot spots in a state (JS run before timing), by self time."""
+    from collections import Counter
+    page = browser.new_page(viewport={"width": 1400, "height": 900}, device_scale_factor=2)
+    page.goto(CARDS_HTML.as_uri())
+    page.wait_for_function("window.EMT_SCENE")
+    page.evaluate("(js) => new Function(js)()", setup)
+    cdp = page.context.new_cdp_session(page)
+    cdp.send("Profiler.enable")
+    cdp.send("Profiler.setSamplingInterval", {"interval": 100})
+    cdp.send("Profiler.start")
+    timed(page, f"draw() in: {setup[:60]}", DRAW, n)
+    prof = cdp.send("Profiler.stop")["profile"]
+    nodes = {nd["id"]: nd for nd in prof["nodes"]}
+    hits = Counter(prof["samples"])
+    self_t = Counter()
+    for nid, k in hits.items():
+        cf = nodes[nid]["callFrame"]
+        self_t[f"{cf['functionName'] or '(anon)'}:{cf['lineNumber'] + 1}"] += k
+    total = sum(hits.values())
+    for name, k in self_t.most_common(18):
+        print(f"    {100 * k / total:5.1f}%  {name}")
+    page.close()
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     for s in ("scene", "cards", "viewer"):
         ap.add_argument("--" + s, action="store_true")
     ap.add_argument("--pixels", metavar="FILE")
+    ap.add_argument("--profile", metavar="JS", help="profile draw() at 2x after this setup JS")
     o = ap.parse_args()
+    if o.profile:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(channel="chrome", headless=True, args=["--disable-gpu"])
+            return profile(browser, o.profile)
     if o.pixels:
         with sync_playwright() as p:
             browser = p.chromium.launch(channel="chrome", headless=True, args=["--disable-gpu"])

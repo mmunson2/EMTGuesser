@@ -34,7 +34,7 @@
   var level = (function () { try { return localStorage.getItem(LEVEL_KEY); } catch (e) { return null; } })();
   if (!LEVELS[level]) level = LEVELS.vaporwave ? 'vaporwave' : Object.keys(LEVELS)[0];
   var SCENE, LOOK;                // the level's data and its look (set by useLevel)
-  var ctx = canvas.getContext('2d');
+  var ctx = canvas.getContext('2d', { alpha: false });   // the street covers it all: opaque, so nothing is blended under it
 
   // --------------------------------------------------------------- constants
   var SCALE_WIDE = 3;            // screen px per art px ...
@@ -109,7 +109,7 @@
     level = name;
     SCENE = LEVELS[name] || { palette: {}, sprites: {}, sky: {}, look: {} };
     SKY_ART = SCENE.sky || {};
-    edited = {}; phase = null;
+    edited = {}; phase = null; kindsOf = {}; scenes = {}; rangeShapes = {};
     var ph0 = SCENE.phases ? clockPhase().name : 'day';
     usePhase(ph0, weatherAt(ph0));
     document.documentElement.dataset.level = name;
@@ -127,8 +127,14 @@
    * moon arc across the sky with the hours. EMT_SCENE.setHour(h) pins it. */
   var SUN_NOON = 12.15;
   var clockHour = null, phase = null;
-  function clockPhase() {
-    var now = new Date();
+  var phaseMemo = {};            // the clock's phase, worked out once a second
+  function clockPhase(ms) {
+    var memo = level + ':' + Math.floor((ms || Date.now()) / 1000) + ':' + clockHour;
+    if (phaseMemo.key !== memo) phaseMemo = { key: memo, at: clockPhaseAt(ms) };
+    return phaseMemo.at;
+  }
+  function clockPhaseAt(ms) {
+    var now = ms ? new Date(ms) : new Date();
     var h = clockHour != null ? clockHour : now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600;
     var doy = (now - new Date(now.getFullYear(), 0, 0)) / 864e5;
     var dayLen = 12.2 + 3.78 * Math.cos(2 * Math.PI * (doy - 172) / 365);
@@ -156,13 +162,13 @@
    * a scene for some phases (`kinds[w][phase]`: day and night); in any
    * other phase (late afternoon, sunset, dusk) it is clear, unless pinned:
    * EMT_SCENE.setWeather(w) pins it, there too (returns what shows). */
-  var weather = 'clear', weatherPin = null, rainState = null;   // rainState: the drops (draw())
-  function weatherAt(ph) {
+  var weather = 'clear', weatherPin = null, rainState = null;   // rainState: the drops (drawRain())
+  function weatherAt(ph, ms) {
     var wx = SCENE.weather;
     if (!wx) return 'clear';
     var w = weatherPin;
     if (w == null) {
-      var block = Math.floor(Date.now() / (wx.every * 60000));
+      var block = Math.floor((ms || Date.now()) / (wx.every * 60000));
       var v = clamp((noise1(block * 0.7, 4242) - 0.12) / 0.76, 0, 0.999);
       w = wx.odds[wx.odds.length - 1][0];
       for (var i = 0, acc = 0; i < wx.odds.length; i++) { acc += wx.odds[i][1]; if (v < acc) { w = wx.odds[i][0]; break; } }
@@ -180,17 +186,51 @@
   /** The scene in phase `name`'s light and weather `w`: its look, every
    * sprite recoloured (`map`; the sky's by `sky_map`). */
   function usePhase(name, w) {
-    var ph = SCENE.phases && SCENE.phases[name];
-    w = w || 'clear';
-    var wx = w !== 'clear' && weatherScene(w, name);
-    var e = wx || ph;
-    phase = name; weather = wx ? w : 'clear';
+    var sc = sceneOf(name, w), e = sc.e;
+    phase = sc.phase; weather = sc.weather;
     LOOK = e ? e.look : SCENE.look;
-    var map = e && e.map, skyMap = e && (e.sky_map || e.map), lights = e && e.lights;
-    rgba = {}; art = {}; rangeTiles = {};
-    Object.keys(SCENE.sprites).forEach(function (n) { art[n] = edited[n] || spriteCanvas(SCENE.sprites[n], map, lights && SCENE.sprites[n].lit); });
-    Object.keys(SKY_ART).forEach(function (n) { art[n] = edited[n] || spriteCanvas(SKY_ART[n], skyMap); });
+    var got = buildScene(sc);
+    art = got.art; rangeTiles = got.tiles;
   }
+  /** Phase `name` in weather `w`: { phase, weather (what shows), e (its
+   * phase or weather scene, or null for the level's own) }. */
+  function sceneOf(name, w) {
+    var wx = w && w !== 'clear' && weatherScene(w, name);
+    return { phase: name, weather: wx ? w : 'clear', e: wx || SCENE.phases && SCENE.phases[name] || null };
+  }
+  /** A scene's sprites recoloured (`map`; the sky's by `sky_map`), and a
+   * place for its ranges' tiles. Kept for the next time it comes round
+   * (the newest SCENES_KEPT): building them stalled a frame or two, so
+   * the one the clock brings next is built ahead, when the page is idle
+   * (`prepare`). */
+  function buildScene(sc) {
+    var key = sc.phase + ':' + sc.weather, got = scenes[key];
+    if (got) { delete scenes[key]; return (scenes[key] = got); }   // the newest again
+    var e = sc.e, map = e && e.map, skyMap = e && (e.sky_map || e.map), lights = e && e.lights, a = {};
+    Object.keys(SCENE.sprites).forEach(function (n) { a[n] = edited[n] || spriteCanvas(SCENE.sprites[n], map, lights && SCENE.sprites[n].lit); });
+    Object.keys(SKY_ART).forEach(function (n) { a[n] = edited[n] || spriteCanvas(SKY_ART[n], skyMap); });
+    got = scenes[key] = { art: a, tiles: {} };
+    var keys = Object.keys(scenes);
+    if (keys.length > SCENES_KEPT) delete scenes[keys[0]];
+    return got;
+  }
+  var PREPARE_MS = 30000, preparing = false;
+  function prepare() {
+    if (preparing) return;
+    var at = Date.now() + PREPARE_MS, name = clockPhase(at).name, sc = sceneOf(name, weatherAt(name, at));
+    if (scenes[sc.phase + ':' + sc.weather]) return;
+    preparing = true;
+    var lv = SCENE;
+    (window.requestIdleCallback || setTimeout)(function () {
+      preparing = false;
+      if (SCENE === lv && !scenes[sc.phase + ':' + sc.weather]) {
+        var keep = scenes[phase + ':' + weather];
+        buildScene(sc);
+        if (keep) buildScene({ phase: phase, weather: weather });   // the one showing stays the newest
+      }
+    });
+  }
+  var scenes = {}, SCENES_KEPT = 6;   // 'phase:weather' -> { art, tiles }
   /** Moves to the clock's phase and weather if either changed (true if so). */
   function followClock() {
     if (!SCENE.phases) return false;
@@ -256,10 +296,11 @@
   var CAR_GAP = [16, 120];       // art px between parked cars ...
   var DOOR_CLEAR = 24;           // ... none this near a door
   var PAD_HELI_SHARE = 0.35;     // a hospital's helipad has a helicopter parked on it this often
+  var kindsOf = {};               // role -> its names, for this level (useLevel clears it)
   function kinds(role) {
-    return Object.keys(SCENE.sprites).filter(function (n) {
+    return kindsOf[role] || (kindsOf[role] = Object.keys(SCENE.sprites).filter(function (n) {
       return SCENE.sprites[n].role === role && SCENE.sprites[n].weight > 0;
-    });
+    }));
   }
   function pick(names, rnd, avoid) {
     var pool = names.filter(function (n) { return n !== avoid; });
@@ -711,12 +752,14 @@
     if (SCENE.phases && Math.floor(now / 1000) !== clockTick) {   // the light, once a second
       clockTick = Math.floor(now / 1000);
       if (followClock()) drawn = '';
+      prepare();
       var cs = clockSun();
       sunKey = cs ? Math.round(cs.x * 2000) + ',' + Math.round(cs.top * 2000) : '';
     }
     var key = sunKey + ':' + Math.round(dist * S * (window.devicePixelRatio || 1)) + ':' + Math.floor(now / FLASH_MS) % 2 +
-      (mode === 'scene' || mode === 'switch' || fx || veh === 'heli' || LOOK.rain ? ':' + Math.floor(now / 40) : '');
-    if (key !== drawn) { drawn = key; draw(now); }
+      (mode === 'scene' || mode === 'switch' || fx || veh === 'heli' ? ':' + Math.floor(now / 40) : '');
+    if (key !== drawn) { drawn = key; drawStreet(now); }
+    drawRain(now);                                     // every frame while it rains: smooth
     requestAnimationFrame(tick);
   }
 
@@ -876,29 +919,84 @@
   function rangeMax(rg) {
     // A forest range's tile has room for its firs and its tallest building.
     var far = kinds('far').reduce(function (m, n) { return Math.max(m, SCENE.sprites[n].h); }, 0);
+    if (!rg.style) return Math.ceil(rg.rise + 29 * (rg.amp || 1)) + (rg.rough || 0) + 2;   // peaks() tops out at 29 * amp
     return Math.ceil(rg.rise + rg.height + (rg.style === 'forest' ? Math.max(14, far + 2) : 4)) + 1;
   }
   function hexRgb(hex) { return [1, 3, 5].map(function (k) { return parseInt(hex.substr(k, 2), 16); }); }
+  /* A tile is painted in two steps: its shape (`rangeShape`: which of the
+   * range's colours, ROLES, each pixel takes, and the distant buildings
+   * on it), the same in every phase and weather, so kept for the level;
+   * then that scene's colours (rangeTile). */
+  var ROLES = [null, 'snow', 'snow_shade', 'rock', 'rock_shade', 'rock_dark', 'foot', 'ground', 'ground_shade',
+    'tree', 'tree_lit', 'tip', 'tip_shade', 'fill', 'shade', 'ridge'];
+  var C_SNOW = 1, C_SNOW_SHADE = 2, C_ROCK = 3, C_ROCK_SHADE = 4, C_ROCK_DARK = 5, C_FOOT = 6, C_GROUND = 7, C_GROUND_SHADE = 8,
+    C_TREE = 9, C_TREE_LIT = 10, C_TIP = 11, C_TIP_SHADE = 12, C_FILL = 13, C_SHADE = 14, C_RIDGE = 15;
+  var FALLBACK = { ground: 'snow', ground_shade: 'snow_shade', tip: 'snow', tip_shade: 'snow_shade' };
+  var rangeShapes = {};          // a range's shape (its settings bar colours) + ':' + tile -> { codes, top, lms }
+  function shapeKey(rg) {
+    if (!rg._shape) {
+      rg._shape = JSON.stringify(Object.keys(rg).sort().map(function (k) {   // a colour by its name only (whether it has one)
+        return typeof rg[k] === 'string' && rg[k].charAt(0) === '#' ? k : [k, rg[k]];
+      }));
+    }
+    return rg._shape;
+  }
   function rangeTile(rg, ri, t) {
     var key = ri + ':' + t;
     if (rangeTiles[key]) return rangeTiles[key];
-    var T = RANGE_TILE, M = rangeMax(rg), x0 = t * T, PAD = 48;
+    var sh = rangeShape(rg, t), T = RANGE_TILE, M = sh.M, codes = sh.codes;
     var cv = document.createElement('canvas');
     cv.width = T; cv.height = M;
-    var g = cv.getContext('2d'), img = g.createImageData(T, M), d = img.data, cache = {};
-    function set(x, r, hex) {
-      var c = cache[hex] || (cache[hex] = hexRgb(hex)), i = 4 * (r * T + x);
-      d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = 255;
+    var g = cv.getContext('2d'), img = g.createImageData(T, M), d = img.data;
+    var rgb = ROLES.map(function (r) {
+      var hex = r && (rg[r] || rg[FALLBACK[r]]);
+      return hex ? hexRgb(hex) : null;
+    });
+    for (var i = sh.top * T, n = codes.length; i < n; i++) {
+      var k = codes[i];
+      if (!k) continue;
+      var c = rgb[k], j = 4 * i;
+      if (!c) continue;                          // a colour this range's scene leaves out
+      d[j] = c[0]; d[j + 1] = c[1]; d[j + 2] = c[2]; d[j + 3] = 255;
     }
+    g.putImageData(img, 0, 0);
+    sh.lms.forEach(function (lm) {               // distant buildings, standing on their knolls
+      var a = art[lm.name];
+      if (a) g.drawImage(a, lm.x - t * T, M - lm.foot - a.height + 1);
+    });
+    cv.top = sh.top;
+    var keys = Object.keys(rangeTiles);
+    if (keys.length > 64) keys.slice(0, 32).forEach(function (k) { delete rangeTiles[k]; });
+    return (rangeTiles[key] = cv);
+  }
+  function rangeShape(rg, t) {
+    var key = shapeKey(rg) + ':' + t;
+    if (rangeShapes[key]) return rangeShapes[key];
+    var T = RANGE_TILE, M = rangeMax(rg), x0 = t * T;
+    var codes = new Uint8Array(T * M);
+    function set(x, r, code) { codes[r * T + x] = code; }
     var sd = rangeSeed(rg), lms = [];
-    if (rg.style === 'massif') {
+    if (!rg.style) {                            // plain: a sum of triangle waves, ridge-lined
+      for (var xp = 0; xp < T; xp++) {
+        var up = x0 + xp, hp = Math.round(peaks(up, rg) + rg.rise) + (rg.rough ? Math.floor(hash(up * 3 + 11) * (rg.rough + 1)) : 0);
+        // Slopes rising to the right face away from the sun (upper right):
+        // judged on the broad shape, so small ridges don't stripe it.
+        var away = rg.shade && peaks(up + 1, rg, true) > peaks(up - 1, rg, true);
+        for (var ep = Math.min(hp, M - 1); ep >= 0; ep--) set(xp, M - 1 - ep, away ? C_SHADE : C_FILL);
+        if (rg.snow) {
+          var lp = rg.snowline + Math.round(3 * Math.sin(up / 9)) + Math.floor(hash(up * 13 + 5) * 3);
+          for (ep = Math.min(hp, M - 1); ep > Math.max(lp, -1); ep--) set(xp, M - 1 - ep, away ? C_SNOW_SHADE : C_SNOW);
+        }
+        if (rg.ridge && hp < M) set(xp, M - 1 - hp, C_RIDGE);
+      }
+    } else if (rg.style === 'massif') {
       var spread = rg.spread || 46, reach = Math.ceil((rg.rise + rg.height) / (rg.volcano ? rg.volcano.slope * 0.9 : 0.55)) + (rg.volcano ? rg.volcano.round || 0 : 0);
-      var peaks = [];
-      for (var k = Math.floor((x0 - reach) / spread) - 1; k <= Math.floor((x0 + T + reach) / spread) + 1; k++) peaks = peaks.concat(massifPeaks(k, rg));
-      peaks.sort(function (a, b) { return b.z - a.z; });      // front first
+      var pks = [];
+      for (var k = Math.floor((x0 - reach) / spread) - 1; k <= Math.floor((x0 + T + reach) / spread) + 1; k++) pks = pks.concat(massifPeaks(k, rg));
+      pks.sort(function (a, b) { return b.z - a.z; });      // front first
       for (var x = 0; x < T; x++) {
         var u = x0 + x, here = [], top = 0;
-        peaks.forEach(function (p) {
+        pks.forEach(function (p) {
           var h = coneAt(p, u, sd);
           if (h >= 0) { here.push({ p: p, h: h }); top = Math.max(top, h); }
         });
@@ -919,17 +1017,17 @@
           if (e > line) snow = !rib || crest;
           else snow = !rib && noise2(fan * 7 + p.id, e / 5, sd + 7) > 0.5 + (line - e) / 26;
           var col;
-          if (snow) col = lit ? rg.snow : rg.snow_shade;
+          if (snow) col = lit ? C_SNOW : C_SNOW_SHADE;
           else {
-            col = lit ? rg.rock : rg.rock_shade;
-            if (!lit && noise2(u / 3, e / 1.5, sd + 8) > 0.7) col = rg.rock_dark;     // fissures in the shade
+            col = lit ? C_ROCK : C_ROCK_SHADE;
+            if (!lit && noise2(u / 3, e / 1.5, sd + 8) > 0.7) col = C_ROCK_DARK;      // fissures in the shade
           }
-          if (!crest && Math.abs(u - ax) < 0.8 && dd > 2 && !lit) col = snow ? rg.snow : rg.rock;   // the arete catches the light
+          if (!crest && Math.abs(u - ax) < 0.8 && dd > 2 && !lit) col = snow ? C_SNOW : C_ROCK;   // the arete catches the light
           var mist = rg.mist && (rg.mist[1] - e) / (rg.mist[1] - rg.mist[0]);
-          if (mist > 0 && bayer(u, e) < mist) col = rg.foot;
+          if (mist > 0 && bayer(u, e) < mist) col = C_FOOT;
           set(x, M - 1 - e, col);
         }
-        if (top < rg.rise) for (e = 0; e < rg.rise; e++) set(x, M - 1 - e, rg.foot);   // never below its rise
+        if (top < rg.rise) for (e = 0; e < rg.rise; e++) set(x, M - 1 - e, C_FOOT);   // never below its rise
       }
     } else {                                    // forest: snowy ground, then rows of firs
       var G = [];
@@ -938,9 +1036,9 @@
         G[xf] = f.ground;
         if (f.lm && lms.indexOf(f.lm) < 0) lms.push(f.lm);
         for (var ef = gTop; ef >= 0; ef--) {
-          var uf = x0 + xf, cf = bayer(uf, ef) < 0.12 + (gTop - ef) / 90 ? rg.ground_shade || rg.snow_shade : rg.ground || rg.snow;
+          var uf = x0 + xf, cf = bayer(uf, ef) < 0.12 + (gTop - ef) / 90 ? C_GROUND_SHADE : C_GROUND;
           var mf = rg.mist && (rg.mist[1] - ef) / (rg.mist[1] - rg.mist[0]);
-          if (mf > 0 && bayer(uf, ef) < mf) cf = rg.foot;
+          if (mf > 0 && bayer(uf, ef) < mf) cf = C_FOOT;
           set(xf, M - 1 - ef, cf);
         }
       }
@@ -960,26 +1058,33 @@
             for (var tx2 = tx - half; tx2 <= tx + half; tx2++) {
               var lx = tx2 - x0;
               if (lx < 0 || lx >= T) continue;
-              var tc = tx2 > tx ? rg.tree_lit : rg.tree;
-              if (dn === 0 || (dn % 3 === 1 && tx2 <= tx - half + 1 && dn > 1) || (dn % 3 === 1 && tx2 === tx)) tc = tx2 > tx ? rg.tip_shade || rg.snow_shade : rg.tip || rg.snow;
+              var tc = tx2 > tx ? C_TREE_LIT : C_TREE;
+              if (dn === 0 || (dn % 3 === 1 && tx2 <= tx - half + 1 && dn > 1) || (dn % 3 === 1 && tx2 === tx)) tc = tx2 > tx ? C_TIP_SHADE : C_TIP;
               set(lx, M - 1 - ty, tc);
             }
           }
         }
       }
     }
-    g.putImageData(img, 0, 0);
-    lms.forEach(function (lm) {                  // distant buildings, standing on their knolls
-      var a = art[lm.name];
-      if (a) g.drawImage(a, lm.x - x0, M - lm.foot - a.height + 1);
+    var top = M;                                 // the first row with anything on it (drawn from there)
+    for (var ti = 0; ti < codes.length; ti++) if (codes[ti]) { top = Math.floor(ti / T); break; }
+    lms.forEach(function (lm) {
+      var sp = SCENE.sprites[lm.name];
+      if (sp) top = Math.max(0, Math.min(top, M - lm.foot - sp.h + 1));
     });
-    var keys = Object.keys(rangeTiles);
-    if (keys.length > 64) keys.slice(0, 32).forEach(function (k) { delete rangeTiles[k]; });
-    return (rangeTiles[key] = cv);
+    var keys = Object.keys(rangeShapes);
+    if (keys.length > 96) keys.slice(0, 48).forEach(function (k) { delete rangeShapes[k]; });
+    return (rangeShapes[key] = { codes: codes, top: top, lms: lms, M: M });
   }
 
+  /** The whole scene: the street, then the rain over it. */
   function draw(now) {
     now = now || performance.now();
+    drawStreet(now);
+    drawRain(now);
+  }
+  var streetDrop = 0;            // CSS px the street layer was last drawn lowered by (the camera up)
+  function drawStreet(now) {
     dpr = window.devicePixelRatio || 1;
     vw = window.innerWidth; vh = window.innerHeight;
     S = vw < NARROW ? SCALE_NARROW : SCALE_WIDE;
@@ -1002,6 +1107,7 @@
     // painted past it were most of a frame's work. A range's ridges stand
     // at least its `rise` above the base.
     var streetTop = Math.min(vh, base * S + drop(1));
+    streetDrop = drop(1);
     var ranges = LOOK.ranges, rangeTop = [];
     for (var ri = ranges.length - 1, below = streetTop; ri >= 0; ri--) {
       below = rangeTop[ri] = Math.min(below, (base - ranges[ri].rise) * S + drop(rangeLift(ranges[ri])));
@@ -1088,35 +1194,19 @@
       lift(share);
       var off = dist * rg.depth, u0 = Math.floor(off), shift = snap(-(off - u0) * S);
       bottom = Math.min(vh, bottom + S) - drop(share);      // in the layer's own px
-      if (rg.style) {                                      // painted: cached tiles, then its foot
-        var M = rangeMax(rg), T = RANGE_TILE;
-        for (var t = Math.floor(u0 / T); t * T < u0 + cols + 2; t++) {
-          c.drawImage(rangeTile(rg, ri, t), (t * T - u0) * S + shift, (base + 1 - M) * S, T * S, M * S);
-        }
-        if (bottom > (base + 1) * S) { c.fillStyle = rg.foot; c.fillRect(0, (base + 1) * S, vw, bottom - (base + 1) * S); }
-        if (rg.landmarks) plumes(rg, u0, shift);
-        return;
+      // Cached tiles (rangeTile), only their rows from the first painted
+      // one down to where the nearer range's solid fill starts (it hides
+      // the rest); below the base, a painted range's foot colour, a plain
+      // one's slopes carried on down (the tiles' last row, stretched).
+      var M = rangeMax(rg), T = RANGE_TILE, y0 = (base + 1 - M) * S, foot = (base + 1) * S;
+      var vis = clamp(Math.ceil((bottom - y0) / S), 0, M);
+      for (var t = Math.floor(u0 / T); t * T < u0 + cols + 2; t++) {
+        var tile = rangeTile(rg, ri, t), r0 = tile.top, tx = (t * T - u0) * S + shift;
+        if (r0 < vis) c.drawImage(tile, 0, r0, T, vis - r0, tx, y0 + r0 * S, T * S, (vis - r0) * S);
+        if (!rg.style && bottom > foot) c.drawImage(tile, 0, M - 1, T, 1, tx, foot, T * S, bottom - foot);
       }
-      for (var x = 0; x <= cols + 1; x++) {
-        var u = u0 + x, pk = peaks(u, rg), sx = x * S + shift;
-        var h = Math.round(pk + rg.rise) + (rg.rough ? Math.floor(hash(u * 3 + 11) * (rg.rough + 1)) : 0);
-        // Slopes rising to the right face away from the sun (upper right):
-        // judged on the broad shape, so small ridges don't stripe it.
-        var away = rg.shade && peaks(u + 1, rg, true) > peaks(u - 1, rg, true);
-        c.fillStyle = away ? rg.shade : rg.fill;
-        c.fillRect(sx, (base - h) * S, S + 1, bottom - (base - h) * S);
-        if (rg.snow) {
-          var line = rg.snowline + Math.round(3 * Math.sin(u / 9)) + Math.floor(hash(u * 13 + 5) * 3);
-          if (h > line) {
-            c.fillStyle = away ? rg.snow_shade : rg.snow;
-            c.fillRect(sx, (base - h) * S, S + 1, (h - line) * S);
-          }
-        }
-        if (rg.ridge) {
-          c.fillStyle = rg.ridge;
-          c.fillRect(sx, (base - h) * S, S + 1, S);
-        }
-      }
+      if (rg.style && bottom > foot) { c.fillStyle = rg.foot; c.fillRect(0, foot, vw, bottom - foot); }
+      if (rg.landmarks) plumes(rg, u0, shift);
     }
     /* Steam and smoke from the distant buildings' `plumes` (cooling towers,
      * stacks): puffs rise from each mouth `at` (sprite px), drifting right
@@ -1289,19 +1379,12 @@
       at(p.name === 'power_pole' ? poleRow : front, function () { put(p.name, p.x, front); });
     });
     at(poleRow, function () {
-      c.fillStyle = LOOK.wire;
       var pole = SCENE.sprites.power_pole, poleTop = front - pole.h;   // its top row
-      var wires = pole.wires || [];                            // [dx from its middle, dy from its top]
       for (var pi = 1; pi < street.poles.length; pi++) {
         var p0 = street.poles[pi - 1], p1 = street.poles[pi];
         if (p1 - p0 > POLE_EVERY || p1 < left || p0 > right) continue;
-        for (var wx = p0; wx <= p1; wx++) {
-          var u = (wx - p0) / (p1 - p0), sag = Math.round(5 * 4 * u * (1 - u));
-          wires.forEach(function (wr) {
-            var sx1 = sxOf(wx + wr[0]);
-            if (sx1 + S >= 0 && sx1 < vw) c.fillRect(sx1, (poleTop + wr[1] + sag) * S, S, S);
-          });
-        }
+        var sp = wireSpan(p1 - p0, pole.wires || []);
+        if (sp) c.drawImage(sp, sxOf(p0 + sp.dx), (poleTop + sp.dy) * S, sp.width * S, sp.height * S);
       }
     });
     var wrecks = inView(street.wrecks, left, right), farFoot = road + FAR_LANE - 1;
@@ -1354,52 +1437,129 @@
     if (rescue && veh !== 'none' && !roofHeli) drawRescue(now, { foot: vfoot, top: top, base: base, road: road }, at);
     layers.sort(function (a, b) { return a.d - b.d || a.i - b.i; });
     layers.forEach(function (l) { l.fn(); });
-    if (LOOK.rain) {
-      // Rain (a weather's look.rain): drops falling on a slant across the
-      // whole screen, each a short streak of art pixels at its own speed,
-      // and splashes popping on the pavement (a dot, then two flying out).
-      var R = LOOK.rain, tr = MOTION ? now / 1000 : 1.7, roadEnd = road + FAR_LANE + 1 + NEAR_LANE;
-      // Each drop falls at its own speed (art px/s) and drifts left with a
-      // light wind (`slant` of its fall) plus the camera's own speed, so
-      // driving faster or flying tilts the rain towards the windscreen and
-      // standing still it falls nearly straight; its streak lies along that
-      // motion (seen from the moving camera).
-      var M = 40, rs = rainState;
-      if (!rs || rs.R !== R || rs.cols !== cols || rs.rows !== rows) {
-        rs = rainState = { R: R, cols: cols, rows: rows, t: now, dist: dist, v: MOTION ? v : 0, drops: [] };
-        for (var di = 0; di < R.drops; di++) {
-          rs.drops.push({ x: hash(di * 3 + 1) * (cols + 2 * M) - M, y: hash(di * 3 + 3) * (rows + R.len) - R.len,
-            sp: R.speed / S * (0.8 + 0.4 * hash(di * 3 + 2)), c: R.colours[di % R.colours.length] });
-        }
+    if (fx) drawReaction(now, ambX() + Math.round(vw2 / 2), top, vfoot);
+  }
+  /* ---- Rain (a weather's look.rain {drops, colours, len, speed, slant,
+   * splashes}): on a canvas of its own (#scene-rain) over the street's,
+   * redrawn every animation frame while it rains, though the street only
+   * when something on it moved - so it falls smoothly while the ambulance
+   * waits, at no more than the drops' cost. Each drop falls at its own
+   * speed (art px/s) and drifts left with a light wind (`slant` of its
+   * fall) plus the camera's own speed, so driving faster or flying tilts
+   * the rain towards the windscreen and standing still it falls nearly
+   * straight; its streak (a staircase of art pixels, `len` rows, baked per
+   * colour and slope into `streaks`) lies along that motion. Drops glide in
+   * device pixels, like the street. Splashes pop on the pavement (a dot,
+   * then two flying out), each at a spot on the road, so they ride with it. */
+  var rainCanvas = null, rainCtx = null, streaks = {}, streakCount = 0;
+  var RAIN_SLOPES = 8;           // a streak's slope is baked to the nearest 1/RAIN_SLOPES
+  function streak(colour, q, len) {
+    var key = colour + q + ':' + len;
+    if (streaks[key]) return streaks[key];
+    if (++streakCount > 400) { streaks = {}; streakCount = 1; }
+    var slope = q / RAIN_SLOPES, n = Math.ceil(len * Math.max(1, Math.abs(slope) * 0.8)), cells = [];
+    var x0 = 0, x1 = 0, y0 = 0;
+    for (var j = 0; j < n; j++) {                      // the streak trails back up its path from the head (0, 0)
+      var ky = j * len / n, cx = Math.round(-ky * slope), cy = -Math.round(ky);
+      cells.push([cx, cy]);
+      x0 = Math.min(x0, cx); x1 = Math.max(x1, cx); y0 = Math.min(y0, cy);
+    }
+    var cv = document.createElement('canvas');
+    cv.width = x1 - x0 + 1; cv.height = 1 - y0;
+    var g = cv.getContext('2d');
+    g.fillStyle = colour;
+    cells.forEach(function (p) { g.fillRect(p[0] - x0, p[1] - y0, 1, 1); });
+    cv.dx = x0; cv.dy = y0;
+    return (streaks[key] = cv);
+  }
+  function drawRain(now) {
+    var R = LOOK.rain;
+    if (!vw) return;                                   // the street not drawn yet
+    if (!R) {
+      if (rainCanvas && rainState) {
+        rainCtx.setTransform(1, 0, 0, 1, 0, 0);
+        rainCtx.clearRect(0, 0, rainCanvas.width, rainCanvas.height);
+        rainCanvas.style.display = 'none';
+        rainState = null;
       }
-      var dtR = MOTION ? clamp((now - rs.t) / 1000, 0, 0.1) : 0, moved = dist - rs.dist;
-      rs.t = now; rs.dist = dist;
-      if (dtR > 0 && Math.abs(moved) < 60) rs.v += (moved / dtR - rs.v) * Math.min(1, dtR * 3);   // the camera's speed, smoothed (a jump is ignored)
-      var wind = R.slant * R.speed / S;
-      c.setTransform(dpr, 0, 0, dpr, 0, 0);
-      rs.drops.forEach(function (d) {
-        var vx = -(wind + clamp(rs.v, -400, 400));
-        d.y += d.sp * dtR; d.x += vx * dtR;
-        if (d.y > rows) { d.y -= rows + R.len + 2; d.x = Math.random() * (cols + 2 * M) - M; }
-        if (d.x < -M) d.x += cols + 2 * M; else if (d.x > cols + M) d.x -= cols + 2 * M;
-        var slope = vx / d.sp, n = Math.ceil(R.len * Math.max(1, Math.abs(slope) * 0.8));
-        c.fillStyle = d.c;
-        for (var j = 0; j < n; j++) {                    // the streak trails back up its path
-          var ky = j * R.len / n;
-          c.fillRect(Math.round(d.x - ky * slope) * S, Math.round(d.y - ky) * S, S, S);
-        }
-      });
-      lift(1);
-      c.fillStyle = R.colours[R.colours.length - 1];
-      for (var si = 0; si < R.splashes; si++) {
-        var sph = tr / 0.45 + hash(si * 7 + 5), cyc = Math.floor(sph), sa = sph - cyc;
-        var spx = Math.floor(hash(si * 13 + cyc * 101) * cols), spy = base + 2 + Math.floor(hash(si * 17 + cyc * 37) * (roadEnd - base - 3));
-        if (sa < 0.3) c.fillRect(spx * S, (spy - 1) * S, S, S);
-        else if (sa < 0.65) { c.fillRect((spx - 1) * S, (spy - 1) * S, S, S); c.fillRect((spx + 1) * S, (spy - 1) * S, S, S); }
-        else if (sa < 0.85) { c.fillRect((spx - 2) * S, spy * S, S, S); c.fillRect((spx + 2) * S, spy * S, S, S); }
+      return;
+    }
+    if (!rainCanvas) {
+      rainCanvas = document.createElement('canvas');
+      rainCanvas.id = 'scene-rain'; rainCanvas.className = 'scene';
+      rainCanvas.setAttribute('aria-hidden', 'true');
+      canvas.parentNode.insertBefore(rainCanvas, canvas.nextSibling);
+      rainCtx = rainCanvas.getContext('2d');
+    }
+    var c = rainCtx;
+    if (rainCanvas.width !== canvas.width || rainCanvas.height !== canvas.height) {
+      rainCanvas.width = canvas.width; rainCanvas.height = canvas.height;
+    } else {
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.clearRect(0, 0, rainCanvas.width, rainCanvas.height);
+    }
+    rainCanvas.style.display = '';
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.imageSmoothingEnabled = false;
+    var rows = Math.ceil(vh / S), cols = Math.ceil(vw / S), base = rows - GROUND;
+    var roadEnd = base + SIDEWALK + CURB + FAR_LANE + 1 + NEAR_LANE, tr = MOTION ? now / 1000 : 1.7;
+    var M = 40, rs = rainState;
+    if (!rs || rs.R !== R || rs.cols !== cols || rs.rows !== rows) {
+      rs = rainState = { R: R, cols: cols, rows: rows, t: now, dist: dist, v: MOTION ? v : 0, drops: [], spl: [] };
+      var rr = seededRandom('rain');                   // (hash() of neighbours lined the drops up in a lattice)
+      for (var di = 0; di < R.drops; di++) {
+        rs.drops.push({ x: rr() * (cols + 2 * M) - M, y: rr() * (rows + R.len) - R.len,
+          sp: R.speed / S * (0.8 + 0.4 * rr()), c: R.colours[di % R.colours.length] });
       }
     }
-    if (fx) drawReaction(now, ambX() + Math.round(vw2 / 2), top, vfoot);
+    var dtR = MOTION ? clamp((now - rs.t) / 1000, 0, 0.1) : 0, moved = dist - rs.dist;
+    rs.t = now; rs.dist = dist;
+    if (dtR > 0 && Math.abs(moved) < 60) rs.v += (moved / dtR - rs.v) * Math.min(1, dtR * 3);   // the camera's speed, smoothed (a jump is ignored)
+    var vx = -(R.slant * R.speed / S + clamp(rs.v, -400, 400));
+    rs.drops.forEach(function (d) {
+      d.y += d.sp * dtR; d.x += vx * dtR;
+      if (d.y > rows) { d.y -= rows + R.len + 2; d.x = Math.random() * (cols + 2 * M) - M; }
+      if (d.x < -M) d.x += cols + 2 * M; else if (d.x > cols + M) d.x -= cols + 2 * M;
+      var q = Math.round(vx / d.sp * RAIN_SLOPES), sk = d.q === q && d.sk || (d.q = q, d.sk = streak(d.c, q, R.len));
+      c.drawImage(sk, snap((d.x + sk.dx) * S), snap((d.y + sk.dy) * S), sk.width * S, sk.height * S);
+    });
+    c.setTransform(dpr, 0, 0, dpr, 0, streetDrop * dpr);
+    c.fillStyle = R.colours[R.colours.length - 1];
+    var left = Math.floor(dist) - ambX();
+    for (var si = 0; si < R.splashes; si++) {
+      var sph = tr / 0.45 + hash(si * 7 + 5), cyc = Math.floor(sph), sa = sph - cyc, spl = rs.spl[si];
+      if (!spl || spl.cyc !== cyc) spl = rs.spl[si] = { cyc: cyc, x: left + Math.floor(hash(si * 13 + cyc * 101) * cols) };
+      var sx = sxOf(spl.x), spy = base + 2 + Math.floor(hash(si * 17 + cyc * 37) * (roadEnd - base - 3));
+      if (sx < -3 * S || sx > vw + 2 * S) continue;
+      if (sa < 0.3) c.fillRect(sx, (spy - 1) * S, S, S);
+      else if (sa < 0.65) { c.fillRect(sx - S, (spy - 1) * S, S, S); c.fillRect(sx + S, (spy - 1) * S, S, S); }
+      else if (sa < 0.85) { c.fillRect(sx - 2 * S, spy * S, S, S); c.fillRect(sx + 2 * S, spy * S, S, S); }
+    }
+  }
+  /** The wires sagging between two poles `len` art px apart (`wires`:
+   * [dx from a pole's middle, dy from its top] each), in look.wire, baked
+   * once: { canvas, dx, dy } from the first pole's middle and top. */
+  var wireSpans = {};
+  function wireSpan(len, wires) {
+    var key = LOOK.wire + len + JSON.stringify(wires);
+    if (key in wireSpans) return wireSpans[key];
+    if (!wires.length) return (wireSpans[key] = null);
+    var x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, dots = [];
+    for (var wx = 0; wx <= len; wx++) {
+      var u = wx / len, sag = Math.round(5 * 4 * u * (1 - u));
+      wires.forEach(function (wr) {
+        var x = wx + wr[0], y = wr[1] + sag;
+        dots.push([x, y]);
+        x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      });
+    }
+    var cv = document.createElement('canvas');
+    cv.width = x1 - x0 + 1; cv.height = y1 - y0 + 1;
+    var g = cv.getContext('2d');
+    g.fillStyle = LOOK.wire;
+    dots.forEach(function (d) { g.fillRect(d[0] - x0, d[1] - y0, 1, 1); });
+    cv.dx = x0; cv.dy = y0;
+    return (wireSpans[key] = cv);
   }
   /** The body's top row of an ambulance with its wheels on row foot. */
   function ambTop(foot, bob) {
@@ -1594,7 +1754,8 @@
   }
 
   window.addEventListener('resize', function () { drawn = ''; });
-  if (MOTION) requestAnimationFrame(tick); else draw();
+  draw();                        // now, before the first paint (the canvas is opaque: black till drawn)
+  if (MOTION) requestAnimationFrame(tick);
   setInterval(function () { if (!MOTION && followClock()) draw(); }, 60000);
   window.addEventListener('resize', function () { if (!MOTION) draw(); });
 
@@ -1673,7 +1834,8 @@
       var moved = SCENE.sprites[name] === sp && sp.w !== wd;
       sp.w = wd; sp.h = ht;
       art[name] = edited[name] = cv;
-      if (sp.role === 'far') rangeTiles = {};             // drawn into the ranges' tiles
+      scenes = {};                                        // the other scenes' copies are stale
+      if (sp.role === 'far') { rangeTiles = {}; rangeShapes = {}; }   // drawn into the ranges' tiles
       if (moved) resetStreet();
       drawn = '';
       draw();
@@ -1710,6 +1872,9 @@
     get phase() { return phase; },
     /** For tests: the street dealt so far, and dealing it on to art x. */
     get street() { return street; },
-    dealTo: function (x) { dealTo(x); }
+    dealTo: function (x) { dealTo(x); },
+    /** For tests: the rain alone, as each animation frame draws it (on
+     * #scene-rain, over the street). */
+    drawRain: function () { drawRain(performance.now()); }
   };
 })();

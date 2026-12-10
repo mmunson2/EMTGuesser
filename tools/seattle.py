@@ -220,8 +220,8 @@ def helicopter(lights):
     s.rect(29, 7, 35, 9, "G"); s.rect(29, 7, 35, 7, "g")
     s.rect(31, 11, 33, 11, "r"); s.px(32, 10, "r"); s.px(32, 12, "r")
     s.rect(18, 12, 26, 12, "H"); s.rect(38, 12, 56, 12, "H")   # the sky-blue stripe
-    s.rect(30, 18, 30, 19, "S"); s.rect(46, 18, 46, 19, "S")   # skids
-    s.rect(24, 20, 52, 20, "S"); s.px(53, 19, "S"); s.px(54, 18, "S")
+    s.rect(30, 18, 30, 19, "d"); s.rect(46, 18, 46, 19, "d")   # skids
+    s.rect(24, 20, 52, 20, "d"); s.px(53, 19, "d"); s.px(54, 18, "d")
     top, belly = ("r", "R") if lights == 1 else ("R", "r") if lights == 2 else ("R", "R")
     s.rect(5, 0, 7, 0, top); s.rect(37, 19, 39, 19, belly)
     if lights == 1:

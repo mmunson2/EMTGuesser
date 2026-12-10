@@ -524,6 +524,27 @@ def play_scene(browser, level="vaporwave"):
                 EMT_SCENE.setWeather(null); if (EMT_SCENE.weather !== 'clear') return true; } return false; })()"""):
                 problems.append(f"{tag}: the clock's weather isn't always clear at sunset")
             page.evaluate("Date.now = () => performance.timeOrigin + performance.now()")
+        # Rain falls on a canvas of its own over the street (#scene-rain,
+        # redrawn every frame), the street's size, and goes when it stops.
+        if page.evaluate("Object.values((EMT_SCENE.data.weather || {}).kinds || {})"
+                         ".some((k) => Object.values(k).some((e) => e.look.rain))"):
+            rain = page.evaluate("""async () => {
+              const c = () => document.getElementById('scene-rain');
+              const shown = () => !!c() && c().style.display !== 'none';
+              const drops = () => { const d = c().getContext('2d').getImageData(0, 0, c().width, c().height).data;
+                let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n; };
+              const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+              EMT_SCENE.setHour(12); EMT_SCENE.setWeather('stormy'); await frame();
+              const bad = [];
+              if (!shown() || !drops()) bad.push('no rain in a storm');
+              else if (c().width !== document.getElementById('scene').width) bad.push('the rain canvas is not the size of the street');
+              EMT_SCENE.setWeather('clear'); await frame();
+              if (shown()) bad.push('the rain stayed when it cleared');
+              EMT_SCENE.setWeather('rainy'); await frame();
+              if (!shown()) bad.push('no rain after clearing and raining again');
+              return bad; }""")
+            for b in rain:
+                problems.append(f"{tag}: {b}")
         # back on the real clock, and settled (a weather change repaints the
         # mountains over the next frames) before the driving test below
         page.evaluate("EMT_SCENE.setWeather(null); EMT_SCENE.setHour(12)")
@@ -561,8 +582,13 @@ def play_scene(browser, level="vaporwave"):
     }""")
     if stacked:
         problems.append(f"{tag}: street things standing in a lamp or tree: {stacked[:4]}")
+    # (polled: right after load, software GL in headless Chrome can manage
+    # only a frame or two a second while the body viewer starts up)
     start = page.evaluate("EMT_SCENE.pos")
-    page.wait_for_timeout(500)
+    for _ in range(10):
+        page.wait_for_timeout(500)
+        if page.evaluate("EMT_SCENE.pos") > start:
+            break
     if page.evaluate("EMT_SCENE.pos") <= start:
         problems.append(f"{tag}: the ambulance isn't driving " + str(page.evaluate("""(async () => {
           const a = [EMT_SCENE.pos, EMT_SCENE.speed, EMT_SCENE.mode, EMT_SCENE.weather, EMT_SCENE.phase, document.hidden];
