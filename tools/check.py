@@ -553,7 +553,7 @@ def play_scene(browser, level="vaporwave"):
     twice = page.evaluate("""() => {
       const sp = EMT_SCENE.data.sprites, onceNames = Object.keys(sp).filter((n) => sp[n].once);
       if (!onceNames.length) return null;
-      EMT_SCENE.dealTo(EMT_SCENE.pos + 60000);
+      EMT_SCENE.dealTo(EMT_SCENE.pos + 200000);   // far enough that a second pick of a once sprite lands in some zone
       const st = EMT_SCENE.street, bad = [];
       let standIns = 0;
       st.zones.forEach((z) => {

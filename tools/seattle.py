@@ -295,83 +295,102 @@ def hospital():
 
 
 def space_needle():
-    """The Space Needle: a spire, the top house, the glass deck, the
-    orange halo, the saucer's underside, and three pairs of legs pinched at
-    the waist round the core, the 100-foot ring low down."""
+    """The Space Needle, all white: a spire, the top house's sloped roof
+    under a thin white halo, the glass observation deck and the restaurant
+    under it, the ribbed underside narrowing to the core, and three pairs
+    of legs pinched at the waist (an hourglass) with ties between them,
+    the 100-foot ring low down."""
     W, H = 46, 138
     s = Sprite(W, H)
     cx = (W - 1) / 2
+    WAIST, TOP = 76, 34                                        # the legs' narrowest row; where they meet the top
 
-    def span(y, half, c, shade=None):
-        for x in range(int(round(cx - half)), int(round(cx + half)) + 1):
-            s.px(x, y, shade if shade and x > cx + half * 0.45 else c)
+    def span(y, half, c, shade=None, edge=None):
+        x0, x1 = int(round(cx - half)), int(round(cx + half))
+        for x in range(x0, x1 + 1):
+            s.px(x, y, edge if edge and x in (x0, x1) else shade if shade and x > cx + half * 0.45 else c)
 
-    def half_at(y):                                            # the legs' line
-        if y < 80:
-            return 4 + (80 - y) / 44 * 3
-        return 4 + ((y - 80) / (H - 3 - 80)) ** 1.7 * 18
+    def half_at(y):                                            # the outer legs' line: an hourglass
+        if y < WAIST:
+            return 4 + ((WAIST - y) / (WAIST - TOP)) ** 1.4 * 5
+        return 4 + ((y - WAIST) / (H - 3 - WAIST)) ** 1.6 * 17.5
 
-    for y in range(36, H - 2):                                 # legs, front and back pairs
+    s.rect(int(cx) - 1, TOP, int(cx) + 1, H - 3, "c")          # the core, shaded right
+    s.rect(int(cx) + 1, TOP, int(cx) + 1, H - 3, "C")
+    s.rect(int(cx) - 1, 92, int(cx), 94, "y")                  # an elevator on its way up
+    for y in range(TOP, H - 2):                                # legs: outer pair, inner (front) pair
         hw = half_at(y)
         for sx in (-1, 1):
             x = int(round(cx + sx * hw))
-            s.px(x, y, "W" if sx < 0 else "c"); s.px(x - sx, y, "w" if sx < 0 else "W")
-            xi = int(round(cx + sx * hw * 0.5))
-            s.px(xi, y, "c")
-        if y % 9 == 0 and y > 84:                              # cross bracing
-            s.px(int(round(cx - hw * 0.75)), y, "c"); s.px(int(round(cx + hw * 0.75)), y, "c")
-    s.rect(int(cx) - 1, 34, int(cx) + 2, H - 3, "c")           # the core
-    s.rect(int(cx) + 2, 34, int(cx) + 2, H - 3, "C")
-    s.rect(int(cx), 70, int(cx) + 1, 72, "y")                  # an elevator on its way up
+            s.px(x, y, "w" if sx < 0 else "W"); s.px(x - sx, y, "W" if sx < 0 else "c")
+            if y > WAIST - 6:
+                s.px(int(round(cx + sx * (2 + (hw - 2) * 0.45))), y, "W" if sx < 0 else "c")
+    for y in range(WAIST + 10, H - 6, 11):                     # ties between the legs
+        hw = half_at(y)
+        for x in range(int(round(cx - hw)) + 2, int(round(cx + hw)) - 1):
+            if abs(x - cx) > 1.5:
+                s.px(x, y, "c")
     for y in range(116, 119):                                  # the 100-foot level
-        span(y, half_at(y) + 1, "W", "c")
+        span(y, half_at(y) + 2, "w", "W", "c")
     s.rect(1, H - 2, W - 2, H - 1, "C"); s.rect(1, H - 2, W - 2, H - 2, "c")   # the plinth
-    # The top: spire, cap, roof, the deck, the halo, the saucer's underside.
-    s.rect(int(cx), 0, int(cx) + 1, 9, "c"); s.px(int(cx), 0, "r")
-    for y in range(10, 13):
-        span(y, 3, "W", "c")
-    for y in range(13, 18):
-        span(y, 5 + (y - 13) * 3, "w", "W")
-    for y in range(18, 23):
-        span(y, 19, "G")
-        for x in range(int(cx - 19), int(cx + 20), 3):
+    # The top.
+    s.rect(int(cx), 0, int(cx) + 1, 7, "c"); s.px(int(cx), 0, "r"); s.px(int(cx) + 1, 0, "r")   # spire, a beacon
+    for y in range(8, 12):                                     # its housing
+        span(y, 1.5 + (y - 8) * 0.8, "w", "W")
+    for y in range(12, 18):                                    # the roof, sloping out
+        span(y, 5 + (y - 12) * 2.6, "w", "W")
+    span(18, 22, "w", "W"); span(19, 22, "W", "c")            # the halo
+    for y in range(20, 24):                                    # the observation deck: glass, mullions
+        span(y, 19, "g", "G")
+        for x in range(int(cx - 18), int(cx + 19), 3):
             s.px(x, y, "c")
-    span(18, 19, "g")
-    for y in range(23, 26):
-        span(y, 22, "o")
-    span(25, 21, "a")
-    for y in range(26, 35):
-        span(y, 18 - (y - 26) * 1.8, "W", "c")
-        if y % 2 == 0:
-            for x in range(int(cx - 16), int(cx + 17), 4):
-                if abs(x - cx) < 18 - (y - 26) * 1.8:
-                    s.px(x, y, "C")
+    span(24, 19, "W", "c")
+    for y in range(25, 28):                                    # the restaurant, darker glass
+        span(y, 18, "G", "H")
+        for x in range(int(cx - 17), int(cx + 18), 3):
+            s.px(x, y, "c")
+    for y in range(28, TOP + 2):                               # the underside: ribs narrowing to the core
+        half = 18 - (y - 28) * (18 - 5) / (TOP + 1 - 28)
+        span(y, half, "W", "c")
+        for r in range(-5, 6):
+            s.px(int(round(cx + r * half / 5.5)), y, "c")
     return s
 
 
 def smith_tower():
-    """Smith Tower: a white terra cotta shaft, a narrower tower, a pyramid
-    crown of windows and a globe on top."""
-    s = Sprite(30, 126)
-    s.rect(0, 42, 29, 125, "e"); s.rect(26, 42, 29, 125, "E")
-    s.rect(0, 42, 29, 43, "w")
-    for x in range(3, 27, 4):                                  # window bays between piers
-        s.rect(x, 46, x + 1, 112, "G")
-        for y in range(46, 113, 3):
-            s.px(x, y, "g"); s.px(x + 1, y + 1, "U")
-    s.rect(0, 114, 29, 115, "E")
-    s.rect(8, 117, 21, 125, "S"); s.rect(9, 116, 20, 116, "S"); s.window(10, 118, 10, 4)
-    s.rect(5, 22, 24, 41, "e"); s.rect(21, 22, 24, 41, "E")    # the tower
-    for x in (8, 12, 16):
-        s.rect(x, 25, x + 1, 39, "G"); s.rect(x, 25, x + 1, 27, "g")
-    s.rect(4, 21, 25, 21, "w")
-    for y in range(4, 21):                                     # the pyramid
-        half = 1 + (y - 4) * 0.62
-        for x in range(int(round(14.5 - half)), int(round(14.5 + half)) + 1):
-            s.px(x, y, "W" if x > 14.5 else "w")
+    """Smith Tower: a wide white terra cotta block, and rising from its
+    middle a narrow tower column, a pyramid crown of windows and a glass
+    globe on top. Windows between the piers, one per floor, so they light
+    one by one at night."""
+    W, H = 38, 126
+    s = Sprite(W, H)
+    T0, T1 = 10, 27                                            # the tower column's sides
+    BASE = 64                                                  # the block's roof row
+
+    def bays(x0, x1, y0, y1):                                  # 2x2 windows between 1px piers, a floor every 3 rows
+        for x in range(x0, x1 - 1, 3):
+            for y in range(y0, y1 - 1, 3):
+                s.rect(x, y, x + 1, y + 1, "G"); s.px(x, y, "g")
+
+    # The block.
+    s.rect(0, BASE, W - 1, H - 1, "e"); s.rect(W - 3, BASE, W - 1, H - 1, "E")
+    s.rect(0, BASE, W - 1, BASE + 1, "W"); s.rect(0, BASE + 2, W - 1, BASE + 2, "E")   # cornice
+    bays(2, W - 3, BASE + 5, 113)
+    s.rect(0, 114, W - 1, 115, "E")                            # the ground floor
+    s.rect(12, 117, 25, 125, "S"); s.rect(13, 116, 24, 116, "S"); s.window(14, 118, 10, 4)
+    # The tower column.
+    s.rect(T0, 26, T1, BASE - 1, "e"); s.rect(T1 - 2, 26, T1, BASE - 1, "E")
+    s.rect(T0 - 1, 24, T1 + 1, 25, "W"); s.rect(T0 - 1, 26, T1 + 1, 26, "E")   # its cornice
+    bays(T0 + 2, T1 - 2, 29, BASE - 2)
+    # The pyramid and the globe.
+    mid = (T0 + T1) / 2
+    for y in range(6, 24):
+        half = 1 + (y - 6) * (T1 - T0) / 2 / 17
+        for x in range(int(round(mid - half)), int(round(mid + half)) + 1):
+            s.px(x, y, "W" if x > mid else "w")
         if y % 3 == 0 and half > 3:
-            s.px(int(14.5 - half / 2), y, "G"); s.px(int(14.5 + half / 2), y, "G")
-    s.disc(14.5, 2.5, 2.2, "e"); s.px(14, 0, "c")
+            s.px(int(round(mid - half / 2)), y, "G"); s.px(int(round(mid + half / 2)), y, "G")
+    s.disc(mid, 3, 2.4, "g"); s.px(int(mid), 2, "m"); s.px(int(mid), 0, "c")
     return s
 
 
@@ -908,12 +927,13 @@ def road_sign():
 
 
 def fence():
-    """A split-rail fence."""
-    s = Sprite(36, 10)
-    for x0 in range(0, 36, 12):
-        s.rect(x0 + 1, 1, x0 + 2, 9, "b")
-    s.rect(0, 3, 35, 3, "a"); s.rect(0, 4, 35, 4, "b")
-    s.rect(0, 6, 35, 6, "a"); s.rect(0, 7, 35, 7, "b")
+    """A split-rail fence: a whole run, end post to end post (as long as
+    fits between two power poles), so it never looks cut off."""
+    s = Sprite(62, 10)
+    s.rect(0, 3, 61, 3, "a"); s.rect(0, 4, 61, 4, "b")
+    s.rect(0, 6, 61, 6, "a"); s.rect(0, 7, 61, 7, "b")
+    for x0 in range(0, 62, 15):
+        s.rect(x0, 1, x0 + 1, 9, "b")
     return s
 
 
@@ -1552,8 +1572,8 @@ def lights(name, s, role):
     elif name == "lamp":
         where(lambda x, y, k: y <= 8 and k in "mw")
     elif name == "space_needle":
-        where(lambda x, y, k: k in "oy" or (k == "r" and y < 2) or (18 <= y <= 22 and k in "Gg"))
-        for x, y in [(x, y) for y in range(18, 23) for x in range(W) if g[y][x] in "Gg"]:
+        where(lambda x, y, k: k == "y" or (k == "r" and y < 2) or (18 <= y <= 19 and k in "wWc"))   # the halo glows
+        for x, y in [(x, y) for y in range(20, 28) for x in range(W) if g[y][x] in "GgH"]:
             keep(x, y, "y" if (x + y) % 3 else "e")
     elif name.startswith("public_market"):
         roof = MARKET_ROOF if name == "public_market" else 0

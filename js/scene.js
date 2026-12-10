@@ -108,8 +108,9 @@
   function useLevel(name) {
     level = name;
     SCENE = LEVELS[name] || { palette: {}, sprites: {}, sky: {}, look: {} };
+    rainSnap = true;
     SKY_ART = SCENE.sky || {};
-    edited = {}; phase = null; kindsOf = {}; scenes = {}; rangeShapes = {};
+    edited = {}; phase = null; kindsOf = {}; scenes = {}; rangeShapes = {}; fade = null;
     var ph0 = SCENE.phases ? clockPhase().name : 'day';
     usePhase(ph0, weatherAt(ph0));
     document.documentElement.dataset.level = name;
@@ -158,7 +159,10 @@
   }
   /* ---- Weather (a level with `weather`: Seattle): clear, cloudy, rainy
    * or stormy, changing every `every` minutes of the real clock on a slow
-   * noise (so it drifts rather than jumps), picked by `odds`. A weather has
+   * noise, picked by `odds` (listed mildest first). It moves one step of
+   * that list a block at most - clear, cloudy, rainy, stormy and back -
+   * however far the noise wants it, and rain builds up slowly (drawRain:
+   * pinned, it's there at once). A weather has
    * a scene for some phases (`kinds[w][phase]`: day and night); in any
    * other phase (late afternoon, sunset, dusk) it is clear, unless pinned:
    * EMT_SCENE.setWeather(w) pins it, there too (returns what shows). */
@@ -169,11 +173,18 @@
     var w = weatherPin;
     if (w == null) {
       var block = Math.floor((ms || Date.now()) / (wx.every * 60000));
-      var v = clamp((noise1(block * 0.7, 4242) - 0.12) / 0.76, 0, 0.999);
-      w = wx.odds[wx.odds.length - 1][0];
-      for (var i = 0, acc = 0; i < wx.odds.length; i++) { acc += wx.odds[i][1]; if (v < acc) { w = wx.odds[i][0]; break; } }
+      var lv = wantedAt(wx, block - WEATHER_SETTLE);   // a step a block toward what the noise wants
+      for (var b = block - WEATHER_SETTLE + 1; b <= block; b++) { var t = wantedAt(wx, b); lv += t > lv ? 1 : t < lv ? -1 : 0; }
+      w = wx.odds[lv][0];
     }
     return wx.kinds[w] && (wx.kinds[w][ph] || weatherPin != null) ? w : 'clear';
+  }
+  var WEATHER_SETTLE = 6;        // blocks walked back (more than the odds' steps)
+  /** The weather the noise wants in block `block`: its index in `odds`. */
+  function wantedAt(wx, block) {
+    var v = clamp((noise1(block * 0.7, 4242) - 0.12) / 0.76, 0, 0.999);
+    for (var i = 0, acc = 0; i < wx.odds.length; i++) { acc += wx.odds[i][1]; if (v < acc) return i; }
+    return wx.odds.length - 1;
   }
   /** Weather `w`'s scene for phase `ph`: its own, or (only when pinned,
    * in the pretty hours that are otherwise always clear) its day's, or at
@@ -236,7 +247,10 @@
     if (!SCENE.phases) return false;
     var name = clockPhase().name, w = weatherAt(name);
     if (name === phase && w === weather) return false;
-    usePhase(name, w); dealSky();
+    var was = phase && { LOOK: LOOK, art: art, tiles: rangeTiles, phase: phase, weather: weather, stars: skyBits.stars };
+    usePhase(name, w);
+    fade = was && !rainSnap && MOTION && was.weather !== weather ? { from: was, t0: performance.now(), p: 0 } : null;
+    dealSky(fade && was.LOOK);
     return true;
   }
   /** Where the sun (or at night the moon) is: look.sun with its x and top
@@ -757,7 +771,7 @@
       sunKey = cs ? Math.round(cs.x * 2000) + ',' + Math.round(cs.top * 2000) : '';
     }
     var key = sunKey + ':' + Math.round(dist * S * (window.devicePixelRatio || 1)) + ':' + Math.floor(now / FLASH_MS) % 2 +
-      (mode === 'scene' || mode === 'switch' || fx || veh === 'heli' ? ':' + Math.floor(now / 40) : '');
+      (mode === 'scene' || mode === 'switch' || fx || fade || veh === 'heli' ? ':' + Math.floor(now / 40) : '');
     if (key !== drawn) { drawn = key; drawStreet(now); }
     drawRain(now);                                     // every frame while it rains: smooth
     requestAnimationFrame(tick);
@@ -771,7 +785,14 @@
   // flies right at FLY_SPEED art px a second on top of its parallax.
   var FLAP = ['', '', '', '', '', '', '', '', '', '', '', '', '_f1', '', '_f2', '', '_f1', '', '_f2', ''];
   var FLAP_FPS = 6, FLY_SPEED = 5;
-  function dealSky() {
+  /* A change of weather the clock brings (or setWeather(w, true)) fades
+   * in over FADE_MS (`fade`: the scene it left, `from`): the old frame is
+   * drawn, the new one over it ever less transparent (mid-fade pixels fall
+   * between palette colours), so the clouds it adds (`overcast`) fade in
+   * and those it drops fade out. */
+  var fade = null, FADE_MS = 40000, fadeCanvas = null, fadeCtx = null;
+  /** `from`: the look faded from, whose overcast clouds are dealt too. */
+  function dealSky(from) {
     var rnd = seededRandom('sky'), clouds = [], stars = [], cs = LOOK.stars || [];
     var swapIns = {};                                    // stand-ins a phase swaps in (sky_swap) aren't dealt
     Object.keys(SCENE.phases || {}).forEach(function (p) {
@@ -780,9 +801,10 @@
     });
     var names = Object.keys(SKY_ART).filter(function (n) { return !/_f\d+$/.test(n) && !swapIns[n]; });   // name_f1, _f2: frames of name
     for (var i = 0; i < (LOOK.clouds || 0) && names.length; i++) clouds.push({ name: names[i % names.length], u: rnd(), v: 0.12 + rnd() * 0.4, depth: 0.08 + rnd() * 0.12 });
-    var puffs = names.filter(function (n) { return /^cloud/.test(n); });   // weather: `overcast` more clouds, lower too
-    for (var oc = 0; oc < (LOOK.overcast || 0) && puffs.length; oc++) clouds.push({ name: puffs[oc % puffs.length], u: rnd(), v: rnd() * 0.6, depth: 0.06 + rnd() * 0.14 });
     for (var k = 0; k < (cs.length ? LOOK.star_count : 0); k++) stars.push({ u: rnd(), v: rnd() * 0.55, big: rnd() < 0.12, c: cs[Math.floor(rnd() * cs.length)] });
+    var puffs = names.filter(function (n) { return /^cloud/.test(n); });   // weather: `overcast` more clouds, lower too
+    var ocTo = LOOK.overcast || 0, ocFrom = from ? from.overcast || 0 : ocTo, orn = seededRandom('overcast');   // own seed: the same clouds whatever the count
+    for (var oc = 0; oc < Math.max(ocFrom, ocTo) && puffs.length; oc++) clouds.push({ name: puffs[oc % puffs.length], u: orn(), v: orn() * 0.6, depth: 0.06 + orn() * 0.14, oc: oc });
     skyBits = { clouds: clouds, stars: stars };
   }
   dealSky();
@@ -1083,8 +1105,31 @@
     drawStreet(now);
     drawRain(now);
   }
-  var streetDrop = 0;            // CSS px the street layer was last drawn lowered by (the camera up)
+  /** The street; while the weather fades, the old scene's frame with the
+   * new one's drawn over it at the fade's opacity. */
   function drawStreet(now) {
+    var p = fade ? (now - fade.t0) / FADE_MS : 1;
+    if (p >= 1) { fade = null; return paint(now); }
+    fade.p = p = Math.max(0, p);   // (a frame's time can be a little before the fade began)
+    var to = sceneVars(), main = ctx;
+    sceneVars(fade.from); paint(now);
+    sceneVars(to);
+    if (!fadeCanvas) { fadeCanvas = document.createElement('canvas'); fadeCtx = fadeCanvas.getContext('2d', { alpha: false }); }
+    if (fadeCanvas.width !== canvas.width || fadeCanvas.height !== canvas.height) { fadeCanvas.width = canvas.width; fadeCanvas.height = canvas.height; }
+    ctx = fadeCtx;
+    try { paint(now); } finally { ctx = main; }
+    main.setTransform(1, 0, 0, 1, 0, 0);
+    main.globalAlpha = ease2(p);
+    main.drawImage(fadeCanvas, 0, 0);
+    main.globalAlpha = 1;
+  }
+  /** The scene drawn with: read (no argument) or set. */
+  function sceneVars(v) {
+    if (!v) return { LOOK: LOOK, art: art, tiles: rangeTiles, phase: phase, weather: weather, stars: skyBits.stars };
+    LOOK = v.LOOK; art = v.art; rangeTiles = v.tiles; phase = v.phase; weather = v.weather; skyBits.stars = v.stars;
+  }
+  var streetDrop = 0;            // CSS px the street layer was last drawn lowered by (the camera up)
+  function paint(now) {
     dpr = window.devicePixelRatio || 1;
     vw = window.innerWidth; vh = window.innerHeight;
     S = vw < NARROW ? SCALE_NARROW : SCALE_WIDE;
@@ -1172,7 +1217,7 @@
     // dark) or swap one for another (`sky_swap`: the gull a crow).
     var hideSky = LOOK.sky_hide || [], swapSky = LOOK.sky_swap || {};
     skyBits.clouds.forEach(function (cl) {
-      if (hideSky.indexOf(cl.name) >= 0) return;
+      if (hideSky.indexOf(cl.name) >= 0 || cl.oc >= (LOOK.overcast || 0)) return;   // overcast: this look's count (a fade draws each look's)
       var nm = swapSky[cl.name] || cl.name, a = art[nm], fly = 0, bob = 0;
       if (art[nm + '_f1'] && MOTION) {                  // a bird: flies on by itself, flapping now and then
         var t = now / 1000;
@@ -1450,7 +1495,14 @@
    * straight; its streak (a staircase of art pixels, `len` rows, baked per
    * colour and slope into `streaks`) lies along that motion. Drops glide in
    * device pixels, like the street. Splashes pop on the pavement (a dot,
-   * then two flying out), each at a spot on the road, so they ride with it. */
+   * then two flying out), each at a spot on the road, so they ride with it.
+   * When the clock brings rain it starts with a few drops and builds up
+   * (rainN, the drops falling, grows faster the more there are: about a
+   * minute to a storm), and when it stops dies away over half a minute,
+   * in the look it had (rainLast); a new drop starts above the top and a
+   * spare one falls out of sight before it goes, so none pop. A pinned
+   * weather, a new level or the first frame (rainSnap) skips straight there. */
+  var rainSnap = true, rainN = 0, rainLast = null, rainT = 0;
   var rainCanvas = null, rainCtx = null, streaks = {}, streakCount = 0;
   var RAIN_SLOPES = 8;           // a streak's slope is baked to the nearest 1/RAIN_SLOPES
   function streak(colour, q, len) {
@@ -1473,17 +1525,29 @@
     return (streaks[key] = cv);
   }
   function drawRain(now) {
-    var R = LOOK.rain;
+    var R = LOOK.rain || null;
     if (!vw) return;                                   // the street not drawn yet
-    if (!R) {
-      if (rainCanvas && rainState) {
+    var dtN = MOTION && rainT ? clamp((now - rainT) / 1000, 0, 0.1) : 0, target = R ? R.drops : 0;
+    rainT = now;
+    if (R) rainLast = R;
+    if (rainSnap || !MOTION) {
+      rainN = target; rainSnap = false;
+      if (rainState) rainState.drops.forEach(function (d, i) { d.on = i < target; });
+    }
+    else if (rainN < target) rainN = Math.min(target, rainN + dtN * (1 + 0.04 * rainN));
+    else if (rainN > target) rainN = Math.max(target, rainN - dtN * Math.max(3, 0.08 * rainN));
+    var rs = rainState;
+    if (!rainN && !(rs && rs.drops.some(function (d) { return d.on; }))) {
+      if (rainCanvas && rs) {
         rainCtx.setTransform(1, 0, 0, 1, 0, 0);
         rainCtx.clearRect(0, 0, rainCanvas.width, rainCanvas.height);
         rainCanvas.style.display = 'none';
         rainState = null;
       }
+      if (!R) rainLast = null;
       return;
     }
+    R = rainLast;
     if (!rainCanvas) {
       rainCanvas = document.createElement('canvas');
       rainCanvas.id = 'scene-rain'; rainCanvas.className = 'scene';
@@ -1503,30 +1567,39 @@
     c.imageSmoothingEnabled = false;
     var rows = Math.ceil(vh / S), cols = Math.ceil(vw / S), base = rows - GROUND;
     var roadEnd = base + SIDEWALK + CURB + FAR_LANE + 1 + NEAR_LANE, tr = MOTION ? now / 1000 : 1.7;
-    var M = 40, rs = rainState;
-    if (!rs || rs.R !== R || rs.cols !== cols || rs.rows !== rows) {
-      rs = rainState = { R: R, cols: cols, rows: rows, t: now, dist: dist, v: MOTION ? v : 0, drops: [], spl: [] };
+    var M = 40, n = Math.floor(rainN);
+    if (!rs || rs.cols !== cols || rs.rows !== rows || rs.drops.length < R.drops) {
+      rs = rainState = { cols: cols, rows: rows, t: now, dist: dist, v: MOTION ? v : 0, drops: [], spl: [] };
       var rr = seededRandom('rain');                   // (hash() of neighbours lined the drops up in a lattice)
-      for (var di = 0; di < R.drops; di++) {
-        rs.drops.push({ x: rr() * (cols + 2 * M) - M, y: rr() * (rows + R.len) - R.len,
-          sp: R.speed / S * (0.8 + 0.4 * rr()), c: R.colours[di % R.colours.length] });
+      for (var di = 0; di < Math.max(R.drops, 300); di++) {
+        rs.drops.push({ x: rr() * (cols + 2 * M) - M, y: rr() * (rows + R.len) - R.len, f: 0.8 + 0.4 * rr(), on: di < n });
       }
     }
     var dtR = MOTION ? clamp((now - rs.t) / 1000, 0, 0.1) : 0, moved = dist - rs.dist;
     rs.t = now; rs.dist = dist;
     if (dtR > 0 && Math.abs(moved) < 60) rs.v += (moved / dtR - rs.v) * Math.min(1, dtR * 3);   // the camera's speed, smoothed (a jump is ignored)
     var vx = -(R.slant * R.speed / S + clamp(rs.v, -400, 400));
-    rs.drops.forEach(function (d) {
-      d.y += d.sp * dtR; d.x += vx * dtR;
-      if (d.y > rows) { d.y -= rows + R.len + 2; d.x = Math.random() * (cols + 2 * M) - M; }
+    rs.drops.forEach(function (d, i) {
+      if (!d.on) {
+        if (i >= n) return;
+        d.on = true; d.y = -R.len - Math.random() * rows * 0.6; d.x = Math.random() * (cols + 2 * M) - M;   // in from above
+      }
+      var sp = R.speed / S * d.f, col = R.colours[i % R.colours.length];
+      d.y += sp * dtR; d.x += vx * dtR;
+      if (d.y > rows) {
+        if (i >= n) { d.on = false; return; }          // a spare drop: gone once it's fallen out
+        d.y -= rows + R.len + 2; d.x = Math.random() * (cols + 2 * M) - M;
+      }
       if (d.x < -M) d.x += cols + 2 * M; else if (d.x > cols + M) d.x -= cols + 2 * M;
-      var q = Math.round(vx / d.sp * RAIN_SLOPES), sk = d.q === q && d.sk || (d.q = q, d.sk = streak(d.c, q, R.len));
+      var q = Math.round(vx / sp * RAIN_SLOPES), key = col + q + ':' + R.len;
+      var sk = d.key === key && d.sk || (d.key = key, d.sk = streak(col, q, R.len));
       c.drawImage(sk, snap((d.x + sk.dx) * S), snap((d.y + sk.dy) * S), sk.width * S, sk.height * S);
     });
     c.setTransform(dpr, 0, 0, dpr, 0, streetDrop * dpr);
     c.fillStyle = R.colours[R.colours.length - 1];
     var left = Math.floor(dist) - ambX();
-    for (var si = 0; si < R.splashes; si++) {
+    var splashes = Math.round(R.splashes * Math.min(1, rainN / R.drops));
+    for (var si = 0; si < splashes; si++) {
       var sph = tr / 0.45 + hash(si * 7 + 5), cyc = Math.floor(sph), sa = sph - cyc, spl = rs.spl[si];
       if (!spl || spl.cyc !== cyc) spl = rs.spl[si] = { cyc: cyc, x: left + Math.floor(hash(si * 13 + cyc * 101) * cols) };
       var sx = sxOf(spl.x), spy = base + 2 + Math.floor(hash(si * 17 + cyc * 37) * (roadEnd - base - 3));
@@ -1680,12 +1753,13 @@
   /** A sprite mirrored, for figures walking left. */
   function flip(name) {
     var a = art[name];
-    if (!flipped[name] || flipped[name].src !== a) {
+    if (!flipped[name] || flipped[name].src !== a) {   // (a fade draws two sets of art: keep each one's)
+      if (a.flipCv) return a.flipCv;
       var cv = document.createElement('canvas');
       cv.width = a.width; cv.height = a.height;
       var g = cv.getContext('2d');
       g.translate(a.width, 0); g.scale(-1, 1); g.drawImage(a, 0, 0);
-      flipped[name] = { src: a, cv: cv };
+      flipped[name] = { src: a, cv: cv }; a.flipCv = cv;
     }
     return flipped[name].cv;
   }
@@ -1865,9 +1939,10 @@
     get demoing() { return !!demo; },
     draw: function () { drawn = ''; draw(); },
     /** Day and night: pins the clock's hour (null: the real clock). */
-    setHour: function (h) { clockHour = h; followClock(); clockTick = -1; drawn = ''; draw(); },
-    /** Weather: pins it ('clear', 'cloudy', 'rainy', 'stormy'; null: the clock's). */
-    setWeather: function (w) { weatherPin = w; phase = null; followClock(); clockTick = -1; drawn = ''; draw(); return weather; },
+    setHour: function (h) { clockHour = h; rainSnap = true; followClock(); clockTick = -1; drawn = ''; draw(); },
+    /** Weather: pins it ('clear', 'cloudy', 'rainy', 'stormy'; null: the
+     * clock's). `ease`: the rain builds up / dies away as the clock's would. */
+    setWeather: function (w, ease) { weatherPin = w; rainSnap = !ease; if (!ease) phase = null; followClock(); clockTick = -1; drawn = ''; draw(); return weather; },
     get weather() { return weather; },
     get phase() { return phase; },
     /** For tests: the street dealt so far, and dealing it on to art x. */
