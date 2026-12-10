@@ -771,6 +771,7 @@
       sunKey = cs ? Math.round(cs.x * 2000) + ',' + Math.round(cs.top * 2000) : '';
     }
     var key = sunKey + ':' + Math.round(dist * S * (window.devicePixelRatio || 1)) + ':' + Math.floor(now / FLASH_MS) % 2 +
+      (framedMs ? ':' + Math.floor(now / framedMs) : '') +
       (mode === 'scene' || mode === 'switch' || fx || fade || veh === 'heli' ? ':' + Math.floor(now / 40) : '');
     if (key !== drawn) { drawn = key; drawStreet(now); }
     drawRain(now);                                     // every frame while it rains: smooth
@@ -812,9 +813,17 @@
   var dpr = 1, ox = 0;           // device px per CSS px; where street x 0 is on screen, CSS px
   function snap(v) { return Math.round(v * dpr) / dpr; }
   function sxOf(x) { return snap(x * S + ox); }
+  // A sprite with `frames` (and `frame_ms`) turns on its own: name_f1..
+  // are its other frames, shown in turn by the clock (the Great Wheel).
+  var framedMs = 0, paintNow = 0;   // the quickest framed sprite last drawn (tick redraws at its rate); paint's time
   function put(name, x, foot, dy) {
     var sp = size(name), sx = sxOf(x);
     if (sx > vw || sx + sp.w * S < 0) return;
+    if (sp.frames && MOTION) {
+      var f = Math.floor(paintNow / sp.frame_ms) % sp.frames;
+      if (f) name += '_f' + f;
+      framedMs = framedMs ? Math.min(framedMs, sp.frame_ms) : sp.frame_ms;
+    }
     ctx.drawImage(art[name], sx, (foot - sp.h + (dy || 0)) * S, sp.w * S, sp.h * S);
   }
   function ambX() { return Math.max(AMB_MIN, Math.round(vw / S * AMB_AT)); }
@@ -1130,6 +1139,7 @@
   }
   var streetDrop = 0;            // CSS px the street layer was last drawn lowered by (the camera up)
   function paint(now) {
+    paintNow = now; framedMs = 0;
     dpr = window.devicePixelRatio || 1;
     vw = window.innerWidth; vh = window.innerHeight;
     S = vw < NARROW ? SCALE_NARROW : SCALE_WIDE;

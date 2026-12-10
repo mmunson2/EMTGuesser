@@ -442,13 +442,19 @@ def public_market_plain():
     return s
 
 
-def great_wheel():
+WHEEL_FRAMES = 12                # great_wheel frames over one spoke's turn (js/scene.js put: `frames`)
+WHEEL_FRAME_MS = 500             # so a turn round takes 16 * 12 * 0.5 s = 96 s
+
+
+def great_wheel(frame=0):
     """The Great Wheel on the waterfront: a white rim and spokes, gondolas
-    round it, an A-frame."""
+    round it, an A-frame. `frame` of WHEEL_FRAMES turns it on by part of
+    one spoke's angle (16 spokes, 16 gondolas: the frames loop)."""
     s = Sprite(64, 70)
     cx, cy, r = 31.5, 31.5, 28
+    turn = frame * (math.pi / 8) / WHEEL_FRAMES
     for k in range(16):                                        # spokes
-        a = k * math.pi / 8
+        a = k * math.pi / 8 + turn
         for t in range(4, 27):
             s.px(int(cx + math.cos(a) * t), int(cy + math.sin(a) * t), "c")
     for y in range(64):
@@ -462,9 +468,9 @@ def great_wheel():
             x = int(round(cx + sx * (2 + t * 17)))
             s.px(x, y, "c"); s.px(x + sx, y, "C")
     s.disc(cx, cy, 3, "C"); s.disc(cx, cy, 1.5, "w")
-    for k in range(14):                                        # gondolas, hanging level
-        a = k * 2 * math.pi / 14
-        gx, gy = int(cx + math.cos(a) * r), int(cy + math.sin(a) * r)
+    for k in range(16):                                        # gondolas, hanging level
+        a = k * math.pi / 8 + turn + math.pi / 16
+        gx, gy = int(round(cx + math.cos(a) * r - 0.5)), int(round(cy + math.sin(a) * r - 0.5))
         s.rect(gx - 1, gy, gx + 2, gy + 3, "w"); s.rect(gx - 1, gy + 1, gx + 2, gy + 1, "G")
         s.px(gx + 2, gy + 3, "W")
     s.rect(6, 67, 57, 69, "C"); s.rect(6, 67, 57, 67, "c")
@@ -1191,7 +1197,9 @@ SPRITES = {
     # there is the plain one.
     "public_market": (public_market, 1, "city", {"grand": True, "once": "public_market_plain"}),
     "public_market_plain": (public_market_plain, 0, "city", {"grand": True}),
-    "great_wheel": (great_wheel, 1, "city", {"grand": True, "once": True}),
+    # The wheel turns: great_wheel_f1.. are its other frames (js/scene.js put).
+    "great_wheel": (great_wheel, 1, "city", {"grand": True, "once": True,
+                                             "frames": WHEEL_FRAMES, "frame_ms": WHEEL_FRAME_MS}),
     "tower_black": (glass_tower(36, 120, "S", "k", "d"), 2, "city"),
     "tower_green": (glass_tower(30, 100, "z", "Z", "G", steps=False), 2, "city"),
     "tower_blue": (glass_tower(32, 92, "H", "U", "g"), 1, "city"),
@@ -1278,6 +1286,8 @@ SPRITES = {
     "fx_sparkle_small": (lambda: sparkle(False), 0, "fx"),
     "fx_cross": (cross, 0, "fx"),
 }
+SPRITES.update({"great_wheel_f%d" % f: ((lambda f=f: great_wheel(f)), 0, "city", {"grand": True})
+                for f in range(1, WHEEL_FRAMES)})
 # Crashes of its own cars (tools/scenery.py crashed()).
 SPRITES.update(wrecks_of({"wagon": wagon("F", "f"), "hybrid": hybrid("W", "c"), "pickup": pickup("u", "S"),
                           "ev": ev("w", "W"), "camper": camper_van("o", "w")},
@@ -1575,6 +1585,8 @@ def lights(name, s, role):
         where(lambda x, y, k: k == "y" or (k == "r" and y < 2) or (18 <= y <= 19 and k in "wWc"))   # the halo glows
         for x, y in [(x, y) for y in range(20, 28) for x in range(W) if g[y][x] in "GgH"]:
             keep(x, y, "y" if (x + y) % 3 else "e")
+    elif name.startswith("great_wheel"):
+        windows(share=1.0)                                     # every gondola lit, in every frame
     elif name.startswith("public_market"):
         roof = MARKET_ROOF if name == "public_market" else 0
         where(lambda x, y, k: (y < roof and k in "rw") or (y >= roof + 26 and k in "rolyLpa"))
