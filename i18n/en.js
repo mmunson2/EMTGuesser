@@ -109,6 +109,7 @@ window.I18N = {
   'level.soviet': 'Soviet',
   'level.medieval': 'Medieval',
   'level.murica': 'Murica',
+  'level.seattle': 'Seattle',
   'cards.bodyShow': 'Show body',
   'cards.chapter': 'Chapter',
   'cards.chapter.all': 'All ({n})',

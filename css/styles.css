@@ -133,6 +133,33 @@
   --level-label: #ffffff; --select-bg: #3c3b6e;
 }
 
+/* Seattle: fir-green cards edged in Sound blue, an orange-and-blue rule
+   under a slate header, a clean grotesque, the Needle's orange buttons. */
+:root[data-level="seattle"] {
+  --font: "Avenir Next", Avenir, "Segoe UI", system-ui, sans-serif;
+  --font-head: "Avenir Next", Avenir, "Segoe UI", system-ui, sans-serif;
+  --head-spacing: .02em;
+  --prompt-size: 1.12rem;
+  --page: #183a2a; --panel: #1f3328; --quiz-bg: rgba(24, 58, 42, .94);
+  --scrim: rgba(22, 74, 98, .45); --sheet-scrim: rgba(22, 74, 98, .55);
+  --text: #f4f7f9; --text-mid: #dfe5ea; --text-soft: #b5d6f0; --text-dim: #9cc0d8; --text-faint: #7a8590;
+  --ink: #1a1c22;
+  --rule: #2e5a42; --line: #35664a;
+  --control: #24573a; --control-hover: #2f6a48; --control-line: #3d7a45;
+  --field: #f4f7f9; --field-text: #1a1c22; --field-line: #79aee0;
+  --accent: #f0862a; --accent-hover: #f59a48; --accent-line: #a85a18; --on-accent: #1a1c22;
+  --link: #b5d6f0; --flag: #f2c640; --flag-line: #a8784a;
+  --right: #79a85a; --right-line: #3d7a45; --right-bg: #1e3a24; --right-text: #dcefcc;
+  --wrong: #ff7a6b; --wrong-soft: #ff9a8a; --wrong-line: #8a1e22; --wrong-bg: #4a1a1e; --wrong-text: #ffd6d0;
+  --partial: #f2c640; --picked-bg: #164a62;
+  --mark-pick: #3f7cc0; --mark-right: #3d7a45; --mark-wrong: #d02a30; --mark-missed: #f0862a;
+  --scene-page: #24508a;
+  --bar-bg: rgba(26, 28, 34, .9); --bar-rule: #f0862a; --bar-shadow: 0 3px 0 #2a6f8a; --bar-text: #f4f7f9;
+  --deck-bg: rgba(24, 58, 42, .94); --deck-line: #79aee0; --deck-radius: 8px;
+  --deck-shadow: 0 0 0 2px #1a1c22, 0 8px 24px rgba(22, 74, 98, .45);
+  --level-label: #b5d6f0; --select-bg: #24573a;
+}
+
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--page); color: var(--text);
   font: 14px/1.4 var(--font); }

@@ -113,7 +113,30 @@ MURICA = [
 ]
 assert len(MURICA) == len(set(MURICA)) == 32
 
-PALETTES = {"vaporwave": PALETTE, "alpine": ALPINE, "soviet": SOVIET, "medieval": MEDIEVAL, "murica": MURICA}
+# The Seattle level (tools/seattle.py): a clear summer day in the Pacific
+# Northwest, "the mountain is out" - sky and glacier blues, snow, granite,
+# deep fir and cedar greens, moss, cedar wood, Pioneer Square brick, the
+# Needle's orange halo, the navy and grey-green of Puget Sound.
+SEATTLE = [
+    "#1a1c22",                                          # ink
+    "#24508a", "#3f7cc0", "#79aee0", "#b5d6f0", "#e2f0f8",   # sky: deep blue to haze; glass
+    "#ffffff", "#dfe5ea", "#aab4bf",                    # snow / white, its shade, silver
+    "#7a8590", "#535c66", "#363c44",                    # granite, slate, asphalt
+    "#183a2a", "#24573a", "#3d7a45", "#79a85a",         # fir to moss
+    "#3e2a1e", "#6e4a30", "#a8784a",                    # bark, cedar, fresh wood
+    "#efe4c8", "#c9b28a",                               # terra cotta cream, driftwood / sand
+    "#d02a30", "#8a1e22",                               # signal red
+    "#f0862a",                                          # the Needle's orange
+    "#f2c640",                                          # yellow
+    "#1f2e5a",                                          # navy
+    "#eebd96",                                          # skin
+    "#2a6f8a", "#164a62",                               # Puget Sound
+    "#9a3c2c", "#5e2a22",                               # brick
+    "#e07aa0",                                          # rhododendron pink
+]
+assert len(SEATTLE) == len(set(SEATTLE)) == 32
+
+PALETTES = {"vaporwave": PALETTE, "alpine": ALPINE, "soviet": SOVIET, "medieval": MEDIEVAL, "murica": MURICA, "seattle": SEATTLE}
 SET = set(PALETTE)
 
 

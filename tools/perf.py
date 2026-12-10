@@ -66,6 +66,14 @@ def scene(browser, dpr):
       (function f() { n++; if (performance.now() - t0 < 2000) requestAnimationFrame(f); else done(n / 2); })();
     })""")
     print(f"  {'animation frames a second, cruising':<44} {fps:8.1f}")
+    # Seattle at night: the recoloured phase and the headlamps' beam. Many
+    # frames in a row, so a cost that builds up frame on frame shows.
+    page.evaluate("EMT_SCENE.setLevel('seattle'); EMT_SCENE.setHour(22); EMT_SCENE.show('hospital')")
+    timed(page, "seattle at night (headlamps)", DRAW)
+    timed(page, "seattle at night, 400 frames on", DRAW, n=400)
+    page.evaluate("EMT_SCENE.setHour(12); EMT_SCENE.setWeather('stormy')")
+    timed(page, "seattle in a storm (rain drawn live)", DRAW)
+    page.evaluate("EMT_SCENE.setWeather(null); EMT_SCENE.setHour(null); EMT_SCENE.setLevel('vaporwave')")
     page.close()
 
 

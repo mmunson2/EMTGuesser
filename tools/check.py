@@ -482,10 +482,93 @@ def play_scene(browser, level="vaporwave"):
     bad = page.evaluate(PALETTE_CHECK)
     if bad:
         problems.append(f"{tag}: colours outside tools/palette.py: {bad}")
+    if page.evaluate("!!EMT_SCENE.data.phases"):
+        # Day and night by the clock: each phase's scene is in the palette
+        # too (the moon, the lit windows); midday is pinned for what follows.
+        for h, want in ((12, "day"), (6, "night"), (23, "night")):
+            page.evaluate(f"EMT_SCENE.setHour({h})")
+            if page.evaluate("EMT_SCENE.phase") != want:
+                problems.append(f"{tag}: at {h}h the light is {page.evaluate('EMT_SCENE.phase')}, not {want}")
+        for ph in page.evaluate("Object.keys(EMT_SCENE.data.phases)"):
+            # an hour in that phase today: walk the evening a minute at a time
+            hour = page.evaluate(f"""(() => {{ for (let h = 12; h < 24; h += 1 / 60) {{
+              EMT_SCENE.setHour(h); if (EMT_SCENE.phase === '{ph}') return h; }} return null; }})()""")
+            if hour is None:
+                problems.append(f"{tag}: no hour of the evening is {ph}")
+                continue
+            page.evaluate(f"EMT_SCENE.setHour({hour})")
+            bad = page.evaluate(PALETTE_CHECK)
+            if bad:
+                problems.append(f"{tag}: colours outside the palette at {ph}: {bad}")
+        # Weather: each kind's scene (day and night) is in the palette, and
+        # the pretty hours stay clear whatever the weather.
+        page.evaluate("EMT_SCENE.setWeather(null)")
+        sunset = page.evaluate("""(() => { for (let h = 12; h < 24; h += 1 / 60) {
+          EMT_SCENE.setHour(h); if (EMT_SCENE.phase === 'golden') return h; } return null; })()""")
+        for wname in page.evaluate("Object.keys((EMT_SCENE.data.weather || {}).kinds || {})"):
+            for h, ph in ((12, "day"), (23, "night")):
+                page.evaluate(f"EMT_SCENE.setHour({h}); EMT_SCENE.setWeather('{wname}')")
+                if page.evaluate("EMT_SCENE.weather") != wname:
+                    problems.append(f"{tag}: weather {wname} didn't take at {ph}")
+                bad = page.evaluate(PALETTE_CHECK)
+                if bad:
+                    problems.append(f"{tag}: colours outside the palette, {wname} at {ph}: {bad}")
+            if sunset is not None:
+                # pinned, it shows even at sunset; left to the clock, sunset is always clear
+                page.evaluate(f"EMT_SCENE.setHour({sunset})")
+                if page.evaluate("EMT_SCENE.weather") != wname:
+                    problems.append(f"{tag}: pinned {wname} doesn't show at sunset")
+        if sunset is not None:
+            page.evaluate("EMT_SCENE.setWeather(null)")
+            if page.evaluate("""(() => { for (let m = 0; m < 600; m++) { Date.now = (() => { const t = 1765300000000 + m * 300000; return () => t; })();
+                EMT_SCENE.setWeather(null); if (EMT_SCENE.weather !== 'clear') return true; } return false; })()"""):
+                problems.append(f"{tag}: the clock's weather isn't always clear at sunset")
+            page.evaluate("Date.now = () => performance.timeOrigin + performance.now()")
+        # back on the real clock, and settled (a weather change repaints the
+        # mountains over the next frames) before the driving test below
+        page.evaluate("EMT_SCENE.setWeather(null); EMT_SCENE.setHour(12)")
+        page.wait_for_timeout(300)
+    # A sprite with `once` stands once a zone; later picks there are its stand-in.
+    twice = page.evaluate("""() => {
+      const sp = EMT_SCENE.data.sprites, onceNames = Object.keys(sp).filter((n) => sp[n].once);
+      if (!onceNames.length) return null;
+      EMT_SCENE.dealTo(EMT_SCENE.pos + 60000);
+      const st = EMT_SCENE.street, bad = [];
+      let standIns = 0;
+      st.zones.forEach((z) => {
+        const here = st.buildings.filter((b) => b.x >= z.from && b.x < z.to);
+        onceNames.forEach((n) => {
+          if (here.filter((b) => b.name === n).length > 1) bad.push(n + ' at ' + z.from);
+          if (typeof sp[n].once === 'string') standIns += here.filter((b) => b.name === sp[n].once).length;
+        });
+      });
+      return [bad, standIns];
+    }""")
+    if twice:
+        if twice[0]:
+            problems.append(f"{tag}: a once-a-zone sprite stands twice: {twice[0][:4]}")
+        if not twice[1]:
+            problems.append(f"{tag}: no stand-in for a once-a-zone sprite was ever dealt")
+    # No street thing (a hydrant, a bench) stands in a lamp or a street tree.
+    stacked = page.evaluate("""() => {
+      EMT_SCENE.dealTo(EMT_SCENE.pos + 40000);
+      const st = EMT_SCENE.street, sp = EMT_SCENE.data.sprites, tree = EMT_SCENE.data.look.tree, bad = [];
+      const beat = st.props.filter((p) => p.name === 'lamp' || p.name === tree);
+      st.props.filter((p) => sp[p.name].role === 'street' && p.name !== 'lamp' && p.name !== tree).forEach((p) => {
+        if (beat.some((q) => p.x < q.x + sp[q.name].w && p.x + sp[p.name].w > q.x)) bad.push(p.name + ' at ' + p.x);
+      });
+      return bad;
+    }""")
+    if stacked:
+        problems.append(f"{tag}: street things standing in a lamp or tree: {stacked[:4]}")
     start = page.evaluate("EMT_SCENE.pos")
     page.wait_for_timeout(500)
     if page.evaluate("EMT_SCENE.pos") <= start:
-        problems.append(f"{tag}: the ambulance isn't driving")
+        problems.append(f"{tag}: the ambulance isn't driving " + str(page.evaluate("""(async () => {
+          const a = [EMT_SCENE.pos, EMT_SCENE.speed, EMT_SCENE.mode, EMT_SCENE.weather, EMT_SCENE.phase, document.hidden];
+          let n = 0; const t0 = performance.now(); await new Promise((r) => { (function f() { n++; if (performance.now() - t0 < 1000) requestAnimationFrame(f); else r(); })(); });
+          const t1 = performance.now(); EMT_SCENE.draw(); const d = performance.now() - t1;
+          return a.concat(['frames/s', n, 'draw ms', d.toFixed(1), 'pos after', EMT_SCENE.pos]); })()""")))
     page.click("#start-go")
     if page.evaluate("EMT_SCENE.mode") != "trip":
         problems.append(f"{tag}: starting a quiz didn't send the ambulance to a stop")
@@ -659,7 +742,7 @@ def main(gaps):
         result = page.evaluate(CHECKS, OVERLAYS)
         en = page.evaluate("Object.keys(I18N)")
         browser = page.context.browser
-        problems = play(page) + play_cards(browser) + play_desktop_cards(browser) + play_scene(browser) + play_scene(browser, 'alpine') + play_scene(browser, 'soviet') + play_scene(browser, 'medieval') + play_scene(browser, 'murica') + play_demo(browser) + play_tests(browser)
+        problems = play(page) + play_cards(browser) + play_desktop_cards(browser) + play_scene(browser) + play_scene(browser, 'alpine') + play_scene(browser, 'soviet') + play_scene(browser, 'medieval') + play_scene(browser, 'murica') + play_scene(browser, 'seattle') + play_demo(browser) + play_tests(browser)
         errors = page.errors + result["errors"] + problems
     errors += [f"no {key} in en.js (used in index.html or viewer.js)"
                for key in sorted(static_keys() - set(en))]

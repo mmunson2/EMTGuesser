@@ -142,6 +142,29 @@ LEVELS = {
         "ramp": [(2, "w"), (4, "r"), (6, "w"), (8, "r"), (10, "w"), (12, "r"), (99, "R")],
         "shadow": "#22224a",
     },
+    # Fir-green tiles; the logo is the Needle's orange over white, capped
+    # like a snowy peak, on a Puget Sound shadow.
+    "seattle": {
+        "keys": {
+            "k": "#1a1c22",
+            "g": "#f2c640", "G": "#efe4c8", "y": "#f0862a",
+            "r": "#d02a30", "R": "#8a1e22",
+            "w": "#ffffff", "W": "#aab4bf",
+            "s": "#dfe5ea", "S": "#7a8590",
+            "b": "#a8784a", "B": "#6e4a30",
+            "n": "#79a85a", "N": "#24573a",
+            "u": "#3f7cc0", "U": "#24508a",
+            "c": "#aab4bf", "C": "#7a8590",
+            "o": "#f0862a", "Y": "#efe4c8",
+            "f": "#eebd96",
+            "p": "#e07aa0",
+            "l": "#e2f0f8", "L": "#b5d6f0",
+        },
+        "family": {"ui": ("#24573a", "#3d7a45", "#1a1c22")},
+        "text": "EMTGuesser",
+        "ramp": [(3, "w"), (5, "s"), (10, "y"), (99, "o")],
+        "shadow": "#164a62",
+    },
 }
 for _name, _lv in LEVELS.items():
     _p = pal.PALETTES[_name]
