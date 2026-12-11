@@ -19,6 +19,7 @@ import math
 
 import palette
 from scenery import Sprite, wheel, heart, sparkle, cross, stretcher, rotor, tail_rotor, wreck, wrecks_of
+from scenery import ramp_map, recolour, look_over, ghost, components, name_seed
 
 PALETTE = {                           # all from palette.ALPINE
     "k": "#1c1a24", "n": "#1c1a24",   # outline, tyres
@@ -45,7 +46,7 @@ LOOK = {
     "stars": [], "star_count": 0,
     "sun": {"colours": ["#ffffff", "#ffffff"], "halo": "#d4ecfa", "slices": False,
             "share": 0.045, "r": [7, 13], "x": 0.74, "top": 0.2},
-    "clouds": 5,
+    "clouds": 6,                      # one per sky sprite in order (cloud1-3, paraglider, chough), then cloud1 again
     # Painted ranges (js/scene.js rangeTile): heights in art rows above the
     # street; a massif's crest is rise..rise+height, snow above `snowline`
     # (but not on the steepest rock), sinking into `foot`-coloured mist
@@ -54,9 +55,15 @@ LOOK = {
         {"style": "massif", "rise": 56, "height": 108, "spread": 84, "snowline": 78,
          "snow": "#ffffff", "snow_shade": "#d4ecfa", "rock": "#9cc8f0", "rock_shade": "#5c9ee0",
          "rock_dark": "#5c9ee0", "foot": "#d4ecfa", "mist": [50, 68], "depth": 0.03, "seed": 0.7},
-        {"style": "massif", "rise": 30, "height": 70, "spread": 54, "snowline": 48,
+        {"style": "massif", "rise": 42, "height": 70, "spread": 54, "snowline": 60,
          "snow": "#ffffff", "snow_shade": "#b8c6d6", "rock": "#7d8796", "rock_shade": "#545d6b",
-         "rock_dark": "#363c47", "foot": "#b8c6d6", "mist": [24, 38], "depth": 0.07, "seed": 2.1},
+         "rock_dark": "#363c47", "foot": "#b8c6d6", "mist": [26, 40], "depth": 0.07, "seed": 2.1},
+        # Foothills: a taller wooded ridge under snow between the mountains and
+        # the near hill, darker with distance; it hides the mountains' feet
+        # when the camera rises with the helicopter.
+        {"style": "forest", "rise": 26, "height": 40, "stretch": 1.7, "clearings": 0.8, "tree_rows": 9,
+         "tree": "#1f4a2c", "tree_lit": "#2f6b3a", "snow": "#e8eef5", "snow_shade": "#b8c6d6",
+         "foot": "#b8c6d6", "mist": [14, 26], "depth": 0.1, "seed": 4.4},
         {"style": "forest", "rise": 8, "height": 26, "stretch": 1.0, "clearings": 0.66, "tree_rows": 4,
          "tree": "#1f4a2c", "tree_lit": "#2f6b3a", "snow": "#ffffff", "snow_shade": "#e8eef5",
          "foot": "#e8eef5", "mist": [4, 10], "landmarks": {"share": 0.4},
@@ -72,6 +79,8 @@ LOOK = {
     "holes": {"every": 64, "share": 0.45, "water": ["#17707f", "#1d3f73"], "lip": "#ffffff", "glint": "#2aa7b8"},
     "wire": "#1c1a24", "smoke": ["#e8eef5", "#b8c6d6"],
     "tree": "fichte", "tree_share": {"town": 0.6, "city": 0.3},
+    # Between villages, stands of snowy spruce (js/scene.js countryside).
+    "forest": {"trees": ["spruce", "spruce_small", "spruce_tall"], "step": [7, 15], "share": 0.65},
 }
 
 
@@ -956,13 +965,77 @@ def cloud(w, h, blobs):
     return make
 
 
+def paraglider():
+    """A paraglider seen side-on, flying right: the wing's profile, an
+    arched airfoil with its blunt leading edge ahead and thin trailing
+    edge behind, in red and yellow cells; the lines fanning down to the
+    pilot sitting back in his harness, legs out in front."""
+    s = Sprite(24, 19)
+    x0, x1 = 1, 22                                             # trailing edge .. leading edge
+    for x in range(x0, x1 + 1):
+        u = (x1 - x) / (x1 - x0)                               # 0 at the nose, 1 at the tail
+        mid = 2.6 - 1.4 * math.sin(math.pi * min(1, u * 1.15)) + 1.2 * u   # arched, the tail drooping
+        half = 0.6 + 1.6 * math.sqrt(u) * (1 - u) * 1.9 if u > 0.03 else 0.9
+        top, bot = int(round(mid - half)), int(round(mid + half))
+        c = "r" if (x // 3) % 2 == 0 else "y"
+        s.rect(x, top, x, bot, c)
+        s.px(x, bot, "R" if c == "r" else "Y")                 # the shaded underside
+        if x == x1:
+            s.px(x, top, "w")                                  # light on the nose
+    for xa, ya in ((4, 5), (9, 4), (15, 3), (20, 3)):          # the lines, from under the wing to his risers
+        for y in range(ya + 1, 11):
+            t = (y - ya) / (11 - ya)
+            s.px(int(round(xa + (13.5 - xa) * t)), y, "c")
+    PILOT = [                      # sitting in his harness, facing right: helmet, orange jacket,
+        "...ww..",                 # a hand up on the brake, thighs out level, shins hanging, boots
+        "...wq..",
+        "..oooq.",
+        "..ooo..",
+        ".ddSSSS",                 # (d: the harness's seat, S: dark trousers)
+        ".ddd..S",
+        "......kk",
+    ]
+    for dy, row in enumerate(PILOT):
+        for dx, k in enumerate(row):
+            if k != ".":
+                s.px(10 + dx, 11 + dy, k)
+    return s
+
+
+def chough(pose):
+    """An alpine chough, black with a yellow beak: gliding (pose 0), wings
+    up (1) or down (2), fingered wingtips."""
+    s = Sprite(15, 8)
+    s.rect(5, 3, 9, 4, "k"); s.rect(10, 3, 11, 3, "k"); s.px(12, 3, "y")   # body, head, beak
+    s.px(3, 3, "k"); s.px(3, 4, "k"); s.px(4, 4, "k")                     # tail
+    s.px(7, 5, "r")                                                        # legs tucked
+    if pose == 1:
+        for i in range(5):
+            s.px(6 - i, 2 - i // 2, "k"); s.px(8 + i, 2 - i // 2, "k")
+        s.px(1, 0, "S"); s.px(13, 0, "S")
+    elif pose == 2:
+        for i in range(5):
+            s.px(6 - i, 5 + i // 2, "k"); s.px(8 + i, 5 + i // 2, "k")
+        s.px(1, 7, "S"); s.px(13, 7, "S")
+    else:
+        for i in range(6):
+            s.px(6 - i, 2, "k"); s.px(8 + i, 2, "k")
+        s.px(0, 1, "S"); s.px(14, 1, "S")
+    return s
+
+
 SKY = {
     "cloud1": cloud(34, 13, [(10, 8, 8, 5), (19, 6, 9, 6), (27, 8, 6, 5)]),
     "cloud2": cloud(22, 9, [(7, 6, 6, 3), (13, 4, 7, 4), (18, 6, 4, 3)]),
     "cloud3": cloud(46, 14, [(9, 9, 8, 5), (19, 6, 9, 7), (30, 7, 9, 6), (39, 9, 6, 4)]),
+    "paraglider": (paraglider, {"glide": 4}),   # flies right, 4 art px/s (js/scene.js); by day only (sky_hide)
+    "chough": lambda: chough(0),
+    "chough_f1": lambda: chough(1),
+    "chough_f2": lambda: chough(2),
 }
 
-AMB = {"wheels": WHEELS}
+AMB = {"wheels": WHEELS,
+       "headlamp": [62, 15]}          # after dark its beam lights the road (js/scene.js beamArt)
 HELI = {"skid": HELI_SKID, "door": HELI_DOOR, "mast": HELI_MAST, "tail": HELI_TAIL, "door_at": HELI_DOOR_AT}
 WIRES = {"wires": [[-6, 2], [6, 2]]}
 
@@ -975,7 +1048,7 @@ SPRITES = {
     "altbau_blue": (altbau("m", "g", "w"), 2, "city"),
     "altbau_green": (altbau("L", "l", "e"), 1, "city"),
     "grand_hotel": (grand_hotel, 2, "city"),
-    "dom": (lambda: church(True), 1, "city", {"grand": True}),
+    "dom": (lambda: church(True), 1, "city", {"grand": True, "once": True}),
     "wohnblock": (wohnblock, 3, "city"),
     # Villages.
     "clinic": (clinic, 0, "town", {"door": 48}),
@@ -990,6 +1063,7 @@ SPRITES = {
     # Open country.
     "spruce": (spruce(20, 44), 5, "country"),
     "spruce_small": (spruce(13, 26), 4, "country"),
+    "spruce_tall": (spruce(24, 62), 2, "country"),
     "granite": (granite, 2, "country"),
     "heustadel": (heustadel, 2, "country"),
     "fence": (fence, 3, "country"),
@@ -1057,3 +1131,211 @@ SPRITES.update(wrecks_of({"neunelfer": neunelfer("r", "R"), "kaefer": kaefer("G"
                           "kombi": kombi("c", "C"), "bulli": bulli("o", "b"), "sedan": sedan("H", "U")},
                          flips=("kaefer", "sedan")))
 
+
+
+# ------------------------------------------------------------ day and night
+# As in tools/seattle.py: the light follows the player's clock (js/scene.js
+# clockPhase). Day is LOOK; late afternoon, sunset (alpenglow on the
+# peaks: the Alps' own word), dusk and night recolour the whole scene
+# through a palette map and have their own look; `lights` phases keep each
+# sprite's lit pixels (`lights()` below): windows, lanterns, signs, beacons.
+INK = "#1c1a24"
+NAVY, BLUE, SKYB, PALE, HAZE = "#1d3f73", "#2f6db5", "#5c9ee0", "#9cc8f0", "#d4ecfa"
+WHITE, SNOWSH, SILVER = "#ffffff", "#e8eef5", "#b8c6d6"
+GRANITE, SLATE, IRON = "#7d8796", "#545d6b", "#363c47"
+SPRUCE, FOREST, MEADOW, SPRING = "#1f4a2c", "#2f6b3a", "#4f9a45", "#8cc657"
+LARCH, TIMBER, WOOD = "#4a2e1c", "#7a4a28", "#b07a45"
+PLASTER, OCHRE = "#f4ead2", "#d9c49a"
+RED, REDSH, ORANGE, YELLOW, GOLD = "#c8202e", "#8a1620", "#f08a24", "#ffd23f", "#c99a1a"
+BEACON, SKIN, VERDI, LAKE, LAKED, PINK = "#1e4fd8", "#f2c39b", "#5fa59a", "#2aa7b8", "#17707f", "#e86a9a"
+
+GOLDEN_MAP = ramp_map([                  # low sun: the snow warms to cream, its shade to ochre
+    (WHITE, PLASTER), (HAZE, PLASTER), (SNOWSH, OCHRE), (SILVER, OCHRE),
+])
+DUSK_MAP = ramp_map([                    # the blue hour: snow goes blue-grey, all a step darker
+    (WHITE, SILVER), (SNOWSH, PALE), (HAZE, PALE), (PALE, SKYB), (SKYB, BLUE), (BLUE, NAVY),
+    (SILVER, GRANITE), (GRANITE, SLATE), (SLATE, IRON), (IRON, INK),
+    (FOREST, SPRUCE), (MEADOW, FOREST), (SPRING, MEADOW),
+    (TIMBER, LARCH), (WOOD, TIMBER), (PLASTER, OCHRE), (OCHRE, WOOD),
+    (RED, REDSH), (REDSH, LARCH), (ORANGE, TIMBER), (YELLOW, GOLD), (GOLD, TIMBER),
+    (SKIN, WOOD), (VERDI, LAKED), (LAKE, LAKED), (LAKED, NAVY), (PINK, REDSH), (BEACON, NAVY),
+])
+NIGHT_MAP = ramp_map([                   # moonlight: the snow a cold grey-blue, the rest near black
+    (WHITE, GRANITE), (SNOWSH, SLATE), (SILVER, SLATE), (HAZE, BLUE), (PALE, BLUE), (SKYB, NAVY),
+    (BLUE, NAVY), (NAVY, INK), (GRANITE, IRON), (SLATE, IRON), (IRON, INK),
+    (SPRUCE, INK), (FOREST, SPRUCE), (MEADOW, SPRUCE), (SPRING, FOREST),
+    (LARCH, INK), (TIMBER, LARCH), (WOOD, LARCH), (PLASTER, GRANITE), (OCHRE, SLATE),
+    (RED, REDSH), (REDSH, LARCH), (ORANGE, REDSH), (YELLOW, GOLD), (GOLD, TIMBER),   # the helicopter stays yellow
+    (BEACON, NAVY), (SKIN, TIMBER), (VERDI, LAKED), (LAKE, LAKED), (LAKED, NAVY), (PINK, REDSH),
+])
+# Headlamp light (js/scene.js beamArt): each colour a step brighter, the
+# greys warming to amber; the beam applies it up to three times.
+LIGHT_MAP = ramp_map([
+    (INK, LARCH), (IRON, TIMBER), (SLATE, WOOD), (GRANITE, OCHRE), (SILVER, PLASTER), (SNOWSH, PLASTER),
+    (PLASTER, WHITE), (OCHRE, PLASTER), (WOOD, OCHRE), (TIMBER, WOOD), (LARCH, TIMBER), (WHITE, WHITE),
+    (NAVY, BLUE), (BLUE, SKYB), (SKYB, PALE), (PALE, HAZE), (HAZE, WHITE),
+    (SPRUCE, FOREST), (FOREST, MEADOW), (MEADOW, SPRING), (SPRING, OCHRE),
+    (REDSH, RED), (RED, ORANGE), (ORANGE, YELLOW), (YELLOW, PLASTER), (GOLD, YELLOW),
+    (LAKED, LAKE), (LAKE, HAZE), (VERDI, SPRING), (PINK, SKIN), (SKIN, PLASTER), (BEACON, SKYB),
+])
+
+NIGHT_SKY = {"sky_hide": ["paraglider"]}
+PHASES = {   # `up`: the phase holds while the sun has at most this many hours left up (< 0: down)
+    "late": {"up": 2.0, "map": {}, "lights": False, "look": recolour(LOOK, {}, {
+        "sky": [NAVY, BLUE, SKYB, PLASTER, YELLOW],
+        "sun": {"colours": [WHITE, YELLOW], "halo": PLASTER, "slices": False, "share": 0.047, "r": [7, 13]},
+        "ranges": [{"snow": PLASTER, "snow_shade": HAZE}, {"snow": PLASTER}, {}, {}],
+        "glints": [WHITE, YELLOW, PLASTER],
+    })},
+    "golden": {"up": 0.9, "map": GOLDEN_MAP, "lights": False, "look": recolour(LOOK, GOLDEN_MAP, {
+        "sky": [NAVY, SKYB, PINK, ORANGE, YELLOW],
+        "sun": {"colours": [YELLOW, ORANGE], "halo": YELLOW, "slices": False, "share": 0.05, "r": [8, 14]},
+        "ranges": [   # Alpenglühen: the far peaks pink, the near ones rose and rust
+            {"snow": SKIN, "snow_shade": PINK, "rock": PINK, "rock_shade": REDSH, "rock_dark": REDSH, "foot": SKIN},
+            {"snow": PLASTER, "snow_shade": PINK, "rock": TIMBER, "rock_shade": SLATE, "rock_dark": IRON, "foot": OCHRE},
+            {},
+            {},
+        ],
+        "glints": [YELLOW, ORANGE, PLASTER],
+    })},
+    "dusk": {"up": -0.1, "map": DUSK_MAP, "lights": True, "look": recolour(LOOK, DUSK_MAP, dict(NIGHT_SKY, **{
+        "sky": [INK, NAVY, BLUE, PINK, ORANGE],
+        "sun": {"hidden": True, "colours": [ORANGE, ORANGE], "share": 0.05, "r": [8, 14]},
+        "stars": [HAZE], "star_count": 14,
+        "light": LIGHT_MAP,
+        "ranges": [   # the last light still pink on the highest snow, blue shadow below
+            {"snow": PINK, "snow_shade": SKYB, "rock": BLUE, "rock_shade": NAVY, "rock_dark": NAVY, "foot": BLUE},
+            {"snow": PALE, "snow_shade": SKYB, "rock": SLATE, "rock_shade": IRON, "rock_dark": INK, "foot": SKYB},
+            {},
+            {},
+        ],
+        "glints": [PINK, ORANGE, PALE],
+    }))},
+    "night": {"up": -0.75, "map": NIGHT_MAP, "lights": True, "look": recolour(LOOK, NIGHT_MAP, {
+        "sky_hide": ["paraglider", "chough"],                  # the choughs gone to roost
+        "sky": [INK, NAVY, NAVY, BLUE],
+        "sun": {"moon": True, "colours": [HAZE, HAZE], "slices": False, "share": 0.03, "r": [5, 9]},
+        "stars": [HAZE, SNOWSH, YELLOW, SILVER], "star_count": 80,
+        "light": LIGHT_MAP,
+        "ranges": [   # moonlit snow on the peaks, a pale glow over the dark valleys
+            {"snow": SILVER, "snow_shade": GRANITE, "rock": BLUE, "rock_shade": NAVY, "rock_dark": INK, "foot": NAVY},
+            {"snow": GRANITE, "snow_shade": SLATE, "rock": IRON, "rock_shade": INK, "rock_dark": INK, "foot": IRON},
+            {"tree": INK, "tree_lit": INK, "snow": IRON, "snow_shade": INK, "foot": INK},
+            {"tree": INK, "tree_lit": SPRUCE, "snow": SLATE, "snow_shade": IRON, "foot": IRON},
+        ],
+        "glints": [HAZE, SKYB, YELLOW],
+    })},
+}
+
+
+# ------------------------------------------------------------------ weather
+# As in tools/seattle.py (js/scene.js weatherAt): every WEATHER_MIN minutes
+# the weather may change - clear, cloudy, snowing, a blizzard - by day and
+# at night; late afternoon, sunset and dusk stay clear. Snow falls on the
+# rain canvas (look.rain with `flake`: drifting flakes, no splashes); snow
+# and blizzards turn the headlamps on (`light`), a blizzard the windows too.
+WEATHER_MIN = 5
+WEATHER_ODDS = [["clear", 0.42], ["cloudy", 0.26], ["snowy", 0.2], ["blizzard", 0.12]]
+
+GREY_DAY = ramp_map([(SPRING, MEADOW), (HAZE, SNOWSH)])   # flat light: no glare off the snow
+GREY_CLOUDS = ramp_map([(WHITE, SNOWSH), (SNOWSH, SILVER), (SILVER, GRANITE)])
+SNOW_CLOUDS = ramp_map([(WHITE, SILVER), (SNOWSH, GRANITE), (SILVER, SLATE)])
+STORM_CLOUDS = ramp_map([(WHITE, GRANITE), (SNOWSH, SLATE), (SILVER, IRON), (HAZE, SLATE), (PALE, IRON)])
+NIGHT_CLOUDS = ramp_map([(WHITE, IRON), (SNOWSH, IRON), (SILVER, INK)])
+
+_DAY, _NIGHT = LOOK, PHASES["night"]["look"]
+_NO_SUN = {"hidden": True, "colours": [WHITE, WHITE], "share": 0.04, "r": [7, 13]}
+SNOW = {"drops": 360, "colours": [WHITE, SNOWSH], "len": 1, "speed": 75, "slant": 0.25, "splashes": 0,
+        "flake": {"sway": 1.6, "big": 0.18}}
+BLIZZARD = {"drops": 900, "colours": [WHITE, SNOWSH, WHITE], "len": 1, "speed": 170, "slant": 1.4, "splashes": 0,
+            "flake": {"sway": 0.8, "big": 0.3}}
+NIGHT_SNOW = dict(SNOW, colours=[SILVER, GRANITE])
+NIGHT_BLIZZARD = dict(BLIZZARD, colours=[SILVER, GRANITE, SLATE])
+WEATHER = {
+    "cloudy": {
+        "day": {"map": GREY_DAY, "sky_map": GREY_CLOUDS, "lights": False, "look": look_over(recolour(_DAY, GREY_DAY, {}), {
+            "sky": [SLATE, GRANITE, SILVER, SNOWSH], "sun": _NO_SUN, "overcast": 12,
+            "ranges": [ghost(SNOWSH, SILVER), {"snow": SNOWSH, "snow_shade": SILVER}, {}, {}],
+            "glints": [SNOWSH, SILVER, GRANITE]})},
+        "night": {"map": NIGHT_MAP, "sky_map": NIGHT_CLOUDS, "lights": True, "look": look_over(_NIGHT, {
+            "sky": [INK, INK, IRON], "sun": _NO_SUN, "star_count": 0, "overcast": 12,
+            "ranges": [ghost(IRON, IRON), {}, {}, {}]})},
+    },
+    "snowy": {
+        "day": {"map": GREY_DAY, "sky_map": SNOW_CLOUDS, "lights": False, "look": look_over(recolour(_DAY, GREY_DAY, {}), {
+            "sky": [GRANITE, SILVER, SNOWSH, SNOWSH], "sun": _NO_SUN, "overcast": 16,
+            "sky_hide": ["paraglider"], "light": LIGHT_MAP,
+            "ranges": [ghost(SNOWSH, SNOWSH), {"snow": SNOWSH, "snow_shade": SILVER, "rock": SILVER,
+                                               "rock_shade": GRANITE, "rock_dark": GRANITE, "foot": SNOWSH}, {}, {}],
+            "road": GRANITE, "glints": [SNOWSH, SILVER, WHITE], "rain": SNOW})},
+        "night": {"map": NIGHT_MAP, "sky_map": NIGHT_CLOUDS, "lights": True, "look": look_over(_NIGHT, {
+            "sky": [INK, INK, IRON], "sun": _NO_SUN, "star_count": 0, "overcast": 16,
+            "ranges": [ghost(IRON, IRON), {}, {}, {}], "rain": NIGHT_SNOW})},
+    },
+    "blizzard": {
+        "day": {"map": DUSK_MAP, "sky_map": STORM_CLOUDS, "lights": True, "look": look_over(PHASES["dusk"]["look"], {
+            "sky": [SLATE, GRANITE, SILVER, SILVER], "sun": _NO_SUN, "star_count": 0, "overcast": 22,
+            "sky_hide": ["paraglider", "chough"],
+            "ranges": [ghost(SILVER, SILVER), ghost(SILVER, GRANITE), {}, {}],
+            "glints": [GRANITE, SLATE, SILVER], "rain": BLIZZARD})},
+        "night": {"map": NIGHT_MAP, "sky_map": NIGHT_CLOUDS, "lights": True, "look": look_over(_NIGHT, {
+            "sky": [INK, INK, IRON, IRON], "sun": _NO_SUN, "star_count": 0, "overcast": 22,
+            "sky_hide": ["paraglider", "chough"],
+            "ranges": [ghost(IRON, IRON), ghost(IRON, INK), {}, {}], "rain": NIGHT_BLIZZARD})},
+    },
+}
+
+
+def lights(name, s, role):
+    """A sprite's lit pixels at dusk and night: {index: palette key}."""
+    g, W, H = s.g, s.w, s.h
+    out = {}
+
+    def keep(x, y, k=None):
+        if 0 <= x < W and 0 <= y < H and g[y][x] != ".":
+            out[y * W + x] = k or g[y][x]
+
+    def where(test, k=None):
+        for y in range(H):
+            for x in range(W):
+                if g[y][x] != "." and test(x, y, g[y][x]):
+                    keep(x, y, k)
+
+    def windows(share=0.6, keys="gG", lit=("e", "y"), most=None):
+        """Panes (runs of glass, `most` pixels at most) lit by chance."""
+        for i, comp in enumerate(components(g, set(keys))):
+            if most and len(comp) > most:
+                continue
+            if ((name_seed(name) + i * 17) * 2654435761 + 12345) % 4294967296 / 4294967296 < share:
+                top = min(y for _, y in comp)
+                for x, y in comp:
+                    keep(x, y, lit[0] if y == top else lit[1])
+
+    if role == "fx":
+        where(lambda x, y, k: True)
+    elif name.startswith("ambulance"):     # beacons, headlamps, the tail lamp
+        where(lambda x, y, k: (y <= 1 and k in "uUm") or k == "y" or (x == 0 and k == "r"))
+    elif name.startswith("helicopter"):
+        where(lambda x, y, k: k in "uUm" and y in (0, 18))
+    elif role == "parked":
+        where(lambda x, y, k: k == "y" and x >= W - 3 or (k == "r" and x <= 2))
+    elif name == "lamp":
+        where(lambda x, y, k: k == "y")
+    elif name == "marterl":                # a candle in the shrine
+        where(lambda x, y, k: k == "y")
+    elif name == "bus_stop":
+        where(lambda x, y, k: k in "gm" or k == "y")
+    elif role == "far":                    # pinpricks of window in the distance
+        windows(share=0.9, keys="S", lit=("y", "y"), most=2)
+    elif role in ("city", "town"):
+        if name in ("hospital", "clinic"):     # the H sign
+            top = 2 if name == "hospital" else 15
+            where(lambda x, y, k: 5 <= x <= 16 and top <= y <= top + 9 and k in "Uw")
+        elif name == "apotheke":               # the red A
+            where(lambda x, y, k: 22 <= x <= 31 and 11 <= y <= 20 and k in "rw")
+        elif name == "gasthaus":
+            where(lambda x, y, k: k == "y" and y >= 36 or (k == "y" and x <= 4))
+        elif name in ("church", "dom"):        # the clock faces
+            where(lambda x, y, k: k == "y")
+        windows(share=0.65 if role == "town" else 0.55)
+    return out

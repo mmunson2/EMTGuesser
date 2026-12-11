@@ -116,14 +116,14 @@
     document.documentElement.dataset.level = name;
   }
 
-  /* ---- Day and night (a level with `phases`: Seattle). The light follows
+  /* ---- Day and night (a level with `phases`: Seattle, Alpine). The light follows
    * the player's clock: sunrise and sunset for Seattle (47.6N) on today's
    * date, solar noon about SUN_NOON (an hour later in summer time). By how
    * long the sun has left above the horizon (hours since sunrise or to
    * sunset; < 0 while down) it is day or a phase whose `up` it is within
    * (Seattle: `late` afternoon, a warming sky; `golden` sunset, pink and
    * orange, alpenglow; `dusk`, an afterglow, lights on; `night`). Each phase
-   * is a whole recoloured scene built by tools/seattle.py (a palette map
+   * is a whole recoloured scene built by tools/seattle.py or tools/alpine.py (a palette map
    * and its own look), so every pixel stays in the palette; the sun and
    * moon arc across the sky with the hours. EMT_SCENE.setHour(h) pins it. */
   var SUN_NOON = 12.15;
@@ -157,8 +157,8 @@
     Object.keys(ps).forEach(function (n) { if (up <= ps[n].up && ps[n].up < at) { name = n; at = ps[n].up; } });
     return name;
   }
-  /* ---- Weather (a level with `weather`: Seattle): clear, cloudy, rainy
-   * or stormy, changing every `every` minutes of the real clock on a slow
+  /* ---- Weather (a level with `weather`: Seattle, Alpine): clear, cloudy, rainy
+   * or stormy (Alpine: snowy or a blizzard), changing every `every` minutes of the real clock on a slow
    * noise, picked by `odds` (listed mildest first). It moves one step of
    * that list a block at most - clear, cloudy, rainy, stormy and back -
    * however far the noise wants it, and rain builds up slowly (drawRain:
@@ -1121,6 +1121,7 @@
     if (p >= 1) { fade = null; return paint(now); }
     fade.p = p = Math.max(0, p);   // (a frame's time can be a little before the fade began)
     var to = sceneVars(), main = ctx;
+    fade.to = to;                  // (the sky sees off what the new look hides)
     sceneVars(fade.from); paint(now);
     sceneVars(to);
     if (!fadeCanvas) { fadeCanvas = document.createElement('canvas'); fadeCtx = fadeCanvas.getContext('2d', { alpha: false }); }
@@ -1226,17 +1227,28 @@
     // A phase's look can hide sky sprites (`sky_hide`: no floatplane after
     // dark) or swap one for another (`sky_swap`: the gull a crow).
     var hideSky = LOOK.sky_hide || [], swapSky = LOOK.sky_swap || {};
+    // A weather fading in that hides one (the paraglider in snow) sees it
+    // off: it flies up and away off the right edge in the fade's first
+    // quarter, drawn in both looks' frames so it doesn't fade out instead.
+    function skyHidden(lk, name) { return (lk.sky_hide || []).indexOf(name) >= 0; }
     skyBits.clouds.forEach(function (cl) {
-      if (hideSky.indexOf(cl.name) >= 0 || cl.oc >= (LOOK.overcast || 0)) return;   // overcast: this look's count (a fade draws each look's)
+      if (cl.oc >= (LOOK.overcast || 0)) return;        // overcast: this look's count (a fade draws each look's)
+      var leave = 0;
+      if (fade && fade.to && !skyHidden(fade.from.LOOK, cl.name) && skyHidden(fade.to.LOOK, cl.name)) leave = ease2(fade.p * 4);
+      else if (hideSky.indexOf(cl.name) >= 0) return;
+      if (leave >= 1) return;
       var nm = swapSky[cl.name] || cl.name, a = art[nm], fly = 0, bob = 0;
       if (art[nm + '_f1'] && MOTION) {                  // a bird: flies on by itself, flapping now and then
         var t = now / 1000;
         fly = t * FLY_SPEED * S; bob = Math.round(Math.sin(t * 0.9) * 2);
         var f = Math.floor(t * FLAP_FPS) % FLAP.length;
         a = art[nm + FLAP[f]] || a;
+      } else if (SKY_ART[nm] && SKY_ART[nm].glide && MOTION) {   // a glider (`glide` art px/s): flies right, rising and sinking slowly
+        var tg = now / 1000;
+        fly = tg * SKY_ART[nm].glide * S; bob = Math.round(Math.sin(tg * 0.35) * 4 + Math.sin(tg * 1.1) * 1);
       }
-      var x = ((cl.u * loop - dist * S * cl.depth + fly) % loop + loop) % loop - 200;
-      c.drawImage(a, snap(x), (Math.round(cl.v * (horizon - 60) / S) + bob) * S, a.width * S, a.height * S);
+      var x = ((cl.u * loop - dist * S * cl.depth + fly) % loop + loop) % loop - 200 + leave * (vw + 300);
+      c.drawImage(a, snap(x), (Math.round(cl.v * (horizon - 60) / S) + bob - Math.round(leave * 40)) * S, a.width * S, a.height * S);
     });
 
     // Mountains: the level's ranges, far to near (neon ridge lines, or
@@ -1495,7 +1507,9 @@
     if (fx) drawReaction(now, ambX() + Math.round(vw2 / 2), top, vfoot);
   }
   /* ---- Rain (a weather's look.rain {drops, colours, len, speed, slant,
-   * splashes}): on a canvas of its own (#scene-rain) over the street's,
+   * splashes}; with `flake` {sway, big} it is snow: dots, not streaks,
+   * swaying `sway` art px as they fall, a share `big` of them 2px, and no
+   * splashes): on a canvas of its own (#scene-rain) over the street's,
    * redrawn every animation frame while it rains, though the street only
    * when something on it moved - so it falls smoothly while the ambulance
    * waits, at no more than the drops' cost. Each drop falls at its own
@@ -1588,7 +1602,7 @@
     var dtR = MOTION ? clamp((now - rs.t) / 1000, 0, 0.1) : 0, moved = dist - rs.dist;
     rs.t = now; rs.dist = dist;
     if (dtR > 0 && Math.abs(moved) < 60) rs.v += (moved / dtR - rs.v) * Math.min(1, dtR * 3);   // the camera's speed, smoothed (a jump is ignored)
-    var vx = -(R.slant * R.speed / S + clamp(rs.v, -400, 400));
+    var vx = -(R.slant * R.speed / S + clamp(rs.v, -400, 400)), FL = R.flake || null;
     rs.drops.forEach(function (d, i) {
       if (!d.on) {
         if (i >= n) return;
@@ -1601,6 +1615,12 @@
         d.y -= rows + R.len + 2; d.x = Math.random() * (cols + 2 * M) - M;
       }
       if (d.x < -M) d.x += cols + 2 * M; else if (d.x > cols + M) d.x -= cols + 2 * M;
+      if (FL) {                                        // a snowflake: a dot (or a 2px one) swaying as it falls
+        var fx = d.x + FL.sway * Math.sin(tr * (0.9 + d.f) + i * 2.4), big = hash(i * 31 + 7) < FL.big ? 2 : 1;
+        if (c.fillStyle !== col) c.fillStyle = col;
+        c.fillRect(snap(fx * S), snap(d.y * S), big * S, big * S);
+        return;
+      }
       var q = Math.round(vx / sp * RAIN_SLOPES), key = col + q + ':' + R.len;
       var sk = d.key === key && d.sk || (d.key = key, d.sk = streak(col, q, R.len));
       c.drawImage(sk, snap((d.x + sk.dx) * S), snap((d.y + sk.dy) * S), sk.width * S, sk.height * S);

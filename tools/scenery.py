@@ -1063,6 +1063,71 @@ NEEDED = ["hospital", "clinic", "lamp", "power_pole", "ambulance", "ambulance_fl
           "fx_heart_broken", "fx_sparkle", "fx_sparkle_small", "fx_cross"]
 
 
+# ------------------------------------------------ day, night and weather
+# Shared by the levels with `phases` and `weather` (tools/seattle.py,
+# tools/alpine.py): palette maps, recoloured looks, lit pixels.
+def ramp_map(pairs):
+    """A palette map {hex: hex} from (from, to) pairs."""
+    return {a: b for a, b in pairs}
+
+
+def recolour(look, cmap, over):
+    """A copy of `look` with every colour mapped through cmap, then `over`
+    laid on (`ranges` by index)."""
+    def walk(v):
+        if isinstance(v, dict):
+            return {k: walk(x) for k, x in v.items()}
+        if isinstance(v, list):
+            return [walk(x) for x in v]
+        if isinstance(v, str) and v.startswith("#"):
+            return cmap.get(v, v)
+        return v
+    return look_over(walk(look), over)
+
+
+def look_over(base, over):
+    """A copy of look `base` with `over` laid on (`ranges` by index)."""
+    import copy
+    look = copy.deepcopy(base)
+    for k, v in over.items():
+        if k == "ranges":
+            for i, rg in enumerate(v):
+                look["ranges"][i].update(rg)
+        else:
+            look[k] = v
+    return look
+
+
+def ghost(c1, c2):
+    """A range faded into the cloud: every colour one of two greys."""
+    return {"snow": c1, "snow_shade": c2, "rock": c2, "rock_shade": c2, "rock_dark": c2, "foot": c1}
+
+
+def components(g, keys):
+    """4-connected runs of pixels whose key is in `keys`: lists of (x, y)."""
+    h, w = len(g), len(g[0])
+    seen, out = set(), []
+    for y in range(h):
+        for x in range(w):
+            if (x, y) in seen or g[y][x] not in keys:
+                continue
+            comp, stack = [], [(x, y)]
+            seen.add((x, y))
+            while stack:
+                cx, cy = stack.pop()
+                comp.append((cx, cy))
+                for nx, ny in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
+                    if 0 <= nx < w and 0 <= ny < h and (nx, ny) not in seen and g[ny][nx] in keys:
+                        seen.add((nx, ny)); stack.append((nx, ny))
+            out.append(comp)
+    return out
+
+
+def name_seed(name):
+    return sum(ord(c) * (i + 7) for i, c in enumerate(name))
+
+
+
 def build(level, keys, colours, sprite_table, sky_table, look, phases=None, lights=None, weather=None):
     """One level's data for js/scenery.js, checked against its palette.
     `phases` (optional): {name: {map: {hex: hex}, look: LOOK, lights: bool}},
@@ -1091,7 +1156,10 @@ def build(level, keys, colours, sprite_table, sky_table, look, phases=None, ligh
         d.update({"weight": weight, "role": role})
         d.update(extra)
         sprites[name] = d
-    sky = {name: draw().data(keys) for name, draw in sky_table.items()}
+    sky = {}
+    for name, entry in sky_table.items():       # draw, or (draw, extra): e.g. {"glide": art px/s}
+        draw, extra = entry if isinstance(entry, tuple) else (entry, {})
+        sky[name] = dict(draw().data(keys), **extra)
     out = {"palette": keys, "colours": colours, "sprites": sprites, "sky": sky, "look": look}
     if phases:
         out["phases"] = phases
@@ -1108,7 +1176,9 @@ def main():
     import seattle
     levels = {
         "vaporwave": build("vaporwave", PALETTE, palette.PALETTES["vaporwave"], SPRITES, SKY, LOOK),
-        "alpine": build("alpine", alpine.PALETTE, palette.PALETTES["alpine"], alpine.SPRITES, alpine.SKY, alpine.LOOK),
+        "alpine": build("alpine", alpine.PALETTE, palette.PALETTES["alpine"], alpine.SPRITES, alpine.SKY, alpine.LOOK,
+                        alpine.PHASES, alpine.lights,
+                        {"every": alpine.WEATHER_MIN, "odds": alpine.WEATHER_ODDS, "kinds": alpine.WEATHER}),
         "soviet": build("soviet", soviet.PALETTE, palette.PALETTES["soviet"], soviet.SPRITES, soviet.SKY, soviet.LOOK),
         "medieval": build("medieval", medieval.PALETTE, palette.PALETTES["medieval"], medieval.SPRITES, medieval.SKY, medieval.LOOK),
         "murica": build("murica", murica.PALETTE, palette.PALETTES["murica"], murica.SPRITES, murica.SKY, murica.LOOK),

@@ -23,6 +23,8 @@ import math
 
 import palette
 from scenery import Sprite, wheel, heart, sparkle, cross, stretcher, rotor, tail_rotor, wrecks_of
+from scenery import ramp_map as _ramp_map, recolour, look_over as _over, ghost as _ghost, \
+    components as _components, name_seed as _seed
 from murica import text, text_w
 
 PALETTE = {                           # all from palette.SEATTLE
@@ -1305,10 +1307,6 @@ SPRITES.update(wrecks_of({"wagon": wagon("F", "f"), "hybrid": hybrid("W", "c"), 
 # alpenglow on Rainier; dusk: the sun just down, a pink-and-orange
 # afterglow, the peak still pink over blue shadow, lights coming on; night:
 # deep blue, moonlit snow, stars and the moon.
-def _ramp_map(pairs):
-    return {a: b for a, b in pairs}
-
-
 GOLDEN_MAP = _ramp_map([
     ("#ffffff", "#efe4c8"), ("#e2f0f8", "#efe4c8"), ("#dfe5ea", "#c9b28a"),
 ])
@@ -1348,24 +1346,8 @@ LIGHT_MAP = _ramp_map([
 
 
 def _phase_look(cmap, over):
-    """LOOK with every colour mapped through cmap, then `over` laid on
-    (`ranges` by index)."""
-    def walk(v):
-        if isinstance(v, dict):
-            return {k: walk(x) for k, x in v.items()}
-        if isinstance(v, list):
-            return [walk(x) for x in v]
-        if isinstance(v, str) and v.startswith("#"):
-            return cmap.get(v, v)
-        return v
-    look = walk(LOOK)
-    for k, v in over.items():
-        if k == "ranges":
-            for i, rg in enumerate(v):
-                look["ranges"][i].update(rg)
-        else:
-            look[k] = v
-    return look
+    """LOOK with every colour mapped through cmap, then `over` laid on."""
+    return recolour(LOOK, cmap, over)
 
 
 PHASES = {   # `up`: the phase holds while the sun has at most this many hours left up (< 0: down)
@@ -1459,24 +1441,6 @@ STORM_CLOUDS = _ramp_map([("#ffffff", "#7a8590"), ("#dfe5ea", "#535c66"), ("#aab
 NIGHT_CLOUDS = _ramp_map([("#ffffff", "#363c44"), ("#dfe5ea", "#363c44"), ("#aab4bf", "#1a1c22")])
 
 
-def _over(base, over):
-    """A copy of look `base` with `over` laid on (`ranges` by index)."""
-    import copy
-    look = copy.deepcopy(base)
-    for k, v in over.items():
-        if k == "ranges":
-            for i, rg in enumerate(v):
-                look["ranges"][i].update(rg)
-        else:
-            look[k] = v
-    return look
-
-
-def _ghost(c1, c2):
-    """A range faded into the cloud: every colour one of two greys."""
-    return {"snow": c1, "snow_shade": c2, "rock": c2, "rock_shade": c2, "rock_dark": c2, "foot": c1}
-
-
 _DAY, _NIGHT = LOOK, PHASES["night"]["look"]
 _NO_SUN = {"hidden": True, "colours": ["#ffffff", "#ffffff"], "share": 0.04, "r": [7, 13]}
 WEATHER = {
@@ -1523,30 +1487,6 @@ WEATHER = {
 }
 # The dusk look stormy days build on has its sky birds; keep the crow off.
 WEATHER["stormy"]["day"]["look"].pop("sky_swap", None)
-
-
-def _components(g, keys):
-    """4-connected runs of pixels whose key is in `keys`: lists of (x, y)."""
-    h, w = len(g), len(g[0])
-    seen, out = set(), []
-    for y in range(h):
-        for x in range(w):
-            if (x, y) in seen or g[y][x] not in keys:
-                continue
-            comp, stack = [], [(x, y)]
-            seen.add((x, y))
-            while stack:
-                cx, cy = stack.pop()
-                comp.append((cx, cy))
-                for nx, ny in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
-                    if 0 <= nx < w and 0 <= ny < h and (nx, ny) not in seen and g[ny][nx] in keys:
-                        seen.add((nx, ny)); stack.append((nx, ny))
-            out.append(comp)
-    return out
-
-
-def _seed(name):
-    return sum(ord(c) * (i + 7) for i, c in enumerate(name))
 
 
 def lights(name, s, role):

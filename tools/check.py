@@ -534,14 +534,16 @@ def play_scene(browser, level="vaporwave"):
               const drops = () => { const d = c().getContext('2d').getImageData(0, 0, c().width, c().height).data;
                 let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n; };
               const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-              EMT_SCENE.setHour(12); EMT_SCENE.setWeather('stormy'); await frame();
+              const wet = Object.keys(EMT_SCENE.data.weather.kinds).filter((w) => EMT_SCENE.data.weather.kinds[w].day.look.rain);
+              const light = wet[0], heavy = wet[wet.length - 1];   // listed mildest first
+              EMT_SCENE.setHour(12); EMT_SCENE.setWeather(heavy); await frame();
               const bad = [];
-              if (!shown() || !drops()) bad.push('no rain in a storm');
+              if (!shown() || !drops()) bad.push('no rain (or snow) in ' + heavy);
               else if (c().width !== document.getElementById('scene').width) bad.push('the rain canvas is not the size of the street');
               EMT_SCENE.setWeather('clear'); await frame();
               if (shown()) bad.push('the rain stayed when it cleared');
-              EMT_SCENE.setWeather('rainy'); await frame();
-              if (!shown()) bad.push('no rain after clearing and raining again');
+              EMT_SCENE.setWeather(light); await frame();
+              if (!shown()) bad.push('no rain (or snow) after clearing and ' + light);
               return bad; }""")
             for b in rain:
                 problems.append(f"{tag}: {b}")
@@ -563,7 +565,7 @@ def play_scene(browser, level="vaporwave"):
           if (typeof sp[n].once === 'string') standIns += here.filter((b) => b.name === sp[n].once).length;
         });
       });
-      return [bad, standIns];
+      return [bad, onceNames.some((n) => typeof sp[n].once === 'string') ? standIns : -1];
     }""")
     if twice:
         if twice[0]:

@@ -84,6 +84,13 @@ def scene(browser, dpr):
     # stall of a frame or two the first time, nothing the next.
     page.evaluate("EMT_SCENE.setWeather('clear')")
     timed(page, "a change of weather, storm and back", DRAW.replace("EMT_SCENE.draw()", "EMT_SCENE.setWeather('stormy'); EMT_SCENE.setWeather('clear')"), 10)
+    # Alpine: night, and a blizzard (the most flakes drawn live).
+    page.evaluate("EMT_SCENE.setLevel('alpine'); EMT_SCENE.setHour(22); EMT_SCENE.setWeather('clear'); EMT_SCENE.show('hospital')")
+    timed(page, "alpine at night (headlamps)", DRAW)
+    page.evaluate("EMT_SCENE.setHour(12); EMT_SCENE.setWeather('blizzard')")
+    timed(page, "alpine in a blizzard (snow drawn live)", DRAW)
+    timed(page, "  its snow alone (every frame while it snows)",
+          "EMT_SCENE.drawRain(); document.getElementById('scene-rain').getContext('2d').getImageData(0, 0, 1, 1)", 200)
     page.evaluate("EMT_SCENE.setWeather(null); EMT_SCENE.setHour(null); EMT_SCENE.setLevel('vaporwave')")
     page.close()
 
@@ -163,6 +170,13 @@ STATES = {
     "seattle cloudy": "EMT_SCENE.setHour(12); EMT_SCENE.setWeather('cloudy')",
     "seattle storm": "EMT_SCENE.setWeather('stormy'); EMT_SCENE.draw(); EMT_SCENE.draw()",
     "seattle storm air": "EMT_SCENE.fly(); EMT_SCENE.drive(); EMT_SCENE.draw()",
+    # Alpine's, likewise.
+    "alpine day": "EMT_SCENE.setLevel('alpine'); EMT_SCENE.setHour(12); EMT_SCENE.setWeather('clear'); EMT_SCENE.show('hospital')",
+    "alpine golden": "EMT_SCENE.setHour(19.6)",
+    "alpine night": "EMT_SCENE.setHour(23)",
+    "alpine snow night": "EMT_SCENE.setWeather('snowy')",
+    "alpine cloudy": "EMT_SCENE.setHour(12); EMT_SCENE.setWeather('cloudy')",
+    "alpine blizzard": "EMT_SCENE.setWeather('blizzard'); EMT_SCENE.draw(); EMT_SCENE.draw()",
 }
 
 
