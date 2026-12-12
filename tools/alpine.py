@@ -1216,6 +1216,7 @@ PHASES = {   # `up`: the phase holds while the sun has at most this many hours l
         "sky": [INK, NAVY, NAVY, BLUE],
         "sun": {"moon": True, "colours": [HAZE, HAZE], "slices": False, "share": 0.03, "r": [5, 9]},
         "stars": [HAZE, SNOWSH, YELLOW, SILVER], "star_count": 80,
+        "meteor": [HAZE, SNOWSH, SILVER],                      # a shooting star: head, trail, tail
         "light": LIGHT_MAP,
         "ranges": [   # moonlit snow on the peaks, a pale glow over the dark valleys
             {"snow": SILVER, "snow_shade": GRANITE, "rock": BLUE, "rock_shade": NAVY, "rock_dark": INK, "foot": NAVY},

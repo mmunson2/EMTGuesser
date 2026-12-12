@@ -14,14 +14,46 @@
   const $ = (id) => document.getElementById(id);
   const q$ = (id) => $('quiz-' + id);
 
-  // The scenery level (js/scene.js): every sprite, colour and the cards' styling.
-  const levelSel = $('level'), scene = window.EMT_SCENE;
+  // The scenery level (js/scene.js): every sprite, colour and the cards'
+  // styling. Themes unlock with the player's level (js/progress.js); the
+  // Scenery screen shows each as a tile (js/reward.js).
+  const scene = window.EMT_SCENE;
+  // A hidden theme (vaporwave) has no tile until it's unlocked.
+  const themes = () => EMT_PROGRESS.THEMES.filter((th) => scene?.levels.includes(th.id)
+    && (!th.hidden || EMT_PROGRESS.unlocked(th.id)));
+  function renderBadge() { $('themes-badge').textContent = t('progress.badge', { n: EMT_PROGRESS.status().level }); }
+  function useTheme(id) { if (EMT_PROGRESS.unlocked(id)) scene.setLevel(id); }
+  function renderThemes() {
+    const st = EMT_PROGRESS.status();
+    $('themes-status').replaceChildren(REWARD.bar(st));
+    $('themes-grid').replaceChildren(...themes().map((th) => {
+      const open = st.level >= th.level, current = th.id === scene.level;
+      const tile = document.createElement('button');
+      tile.type = 'button';
+      tile.className = 'theme-tile' + (open ? '' : ' locked');
+      tile.dataset.level = th.id;
+      tile.disabled = !open;
+      tile.setAttribute('aria-pressed', current);
+      tile.title = open ? t('level.' + th.id) : t('themes.lockedTip', { n: th.level });   // (no name till unlocked)
+      tile.append(REWARD.themeArt(th.id, !open), Object.assign(document.createElement('span'),
+        { className: 'theme-name', textContent: open ? t('level.' + th.id) : t('themes.unknown') }),
+        Object.assign(document.createElement('span'), { className: 'theme-state',
+          textContent: !open ? '' : current ? t('themes.current') : t('themes.pick') }));
+      tile.addEventListener('click', () => { useTheme(th.id); show('start'); });   // (the one in use too)
+      return tile;
+    }));
+  }
   if (scene && scene.levels.length > 1) {
-    levelSel.replaceChildren(...scene.levels.map((id) =>
-      Object.assign(document.createElement('option'), { value: id, textContent: t('level.' + id), selected: id === scene.level })));
-    levelSel.addEventListener('change', () => scene.setLevel(levelSel.value));
-    window.addEventListener('emt-level', (e) => { levelSel.value = e.detail; });
-  } else levelSel.parentElement.hidden = true;
+    renderBadge();
+    $('themes-open').addEventListener('click', () => show($('themes').hidden ? 'themes' : 'start'));
+    $('themes-back').addEventListener('click', () => show('start'));
+    // EMT_PROGRESS.setLevel(n) / reset() in the console (js/progress.js).
+    window.addEventListener('emt-progress', () => {
+      if (!EMT_PROGRESS.unlocked(scene.level) && !scene.demoing) scene.setLevel(EMT_PROGRESS.DEFAULT);
+      renderBadge();
+      if (!$('themes').hidden) renderThemes();
+    });
+  } else $('themes-open').hidden = true;
   const PHONE = navigator.userAgentData?.mobile || /Mobi|iPhone|iPod/.test(navigator.userAgent)
     || (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600);
   // Typed questions only, and on a phone not those about a highlighted part
@@ -32,6 +64,7 @@
   const startForm = $('start-form'), quizEl = $('quiz'), doneEl = $('done'), browseEl = $('browse');
   const guessInput = q$('guess'), submitBtn = q$('submit');
   let deck = [], history = [], question = null, asked = 0, answered = false;
+  let survival = false, lives = 0, survived = 0;
 
   function shuffled(list) {
     const a = list.slice();
@@ -86,24 +119,29 @@
   const CHAPTERS = Object.entries(COURSE_CHAPTERS).sort((a, b) => a[1] - b[1]).map(([topic]) => topic);
   const pool = () => WHICH[which]().filter((q) => which !== 'coursework' || chapter === 'all' || q.topic === chapter);
   const toTests = () => which === 'entrance' && mode === 'test';
+  const isSurvival = () => which === 'vocab' && mode === 'survival';
   function renderSub() {
-    const sub = { coursework: 'chapter', entrance: 'mode' }[which];
+    const sub = { coursework: 'chapter', entrance: 'mode', vocab: 'mode' }[which];
     $('start-sub-set').hidden = !sub;
     if (!sub) return;
     $('start-sub-legend').textContent = t('cards.' + sub);
     $('start-sub').classList.toggle('stack', sub === 'chapter');  // one chapter a line
-    const course = WHICH.coursework();
-    $('start-sub').replaceChildren(...(sub === 'chapter'
-      ? ['all', ...CHAPTERS].map((id) => {
+    if (sub === 'chapter') {
+      const course = WHICH.coursework();
+      $('start-sub').replaceChildren(...['all', ...CHAPTERS].map((id) => {
         const of = id === 'all' ? course : course.filter((q) => q.topic === id);
         const label = choice('chapter', id, id === 'all' ? t('cards.chapter.all', { n: of.length })
           : t('cards.chapter.one', { ch: COURSE_CHAPTERS[id], topic: t('quiz.topic.' + id), n: of.length }),
           id === chapter);
         label.querySelector('span').append(masteryBadge(of));
         return label;
-      })
-      : ['cards', 'test'].map((id) => choice('mode', id,
-        t('cards.mode.' + id, { n: WHICH.entrance().length }), id === mode))));
+      }));
+    } else {
+      const modes = which === 'vocab' ? ['cards', 'survival'] : ['cards', 'test'];
+      if (!modes.includes(mode)) mode = 'cards';
+      $('start-sub').replaceChildren(...modes.map((id) => choice('mode', id,
+        t('cards.mode.' + id, { n: WHICH[which]().length }), id === mode)));
+    }
   }
   // Mastery of a set of cards: the mean of each card's last score (js/stats.js),
   // with cards not tried yet as 0, so it only reaches 100% once every card
@@ -156,7 +194,8 @@
   // Tell the viewer what to highlight: this question's part, or nothing.
   let bodyShow = null;
   function syncBody() {
-    if (frameReady && !bodyEl.hidden) frame.contentWindow.postMessage({ show: bodyShow }, '*');
+    // (A file:// page's origin, 'null' or 'file://', can't be a target.)
+    if (frameReady && !bodyEl.hidden) frame.contentWindow.postMessage({ show: bodyShow }, /^https?:$/.test(location.protocol) ? location.origin : '*');
   }
   window.addEventListener('message', (e) => {
     if (frame && e.source === frame.contentWindow && e.data?.viewerReady) {
@@ -168,11 +207,62 @@
   bodyBtn.addEventListener('click', () => setBody(bodyEl.hidden));
   setBody(false);
 
+  // Pixel-art hearts for survival mode, rendered from the scene's sprites.
+  function heartCanvas(name) {
+    const data = scene?.data;
+    const sp = data?.sprites?.[name];
+    if (!sp) { const c = document.createElement('canvas'); c.width = 17; c.height = 14; return c; }
+    const c = document.createElement('canvas');
+    c.width = sp.w; c.height = sp.h;
+    const img = new ImageData(sp.w, sp.h);
+    const d = img.data;
+    for (let i = 0; i < sp.px.length; i++) {
+      const ch = sp.px.charAt(i);
+      if (ch === '.') continue;
+      const hex = data.palette[ch];
+      if (!hex) continue;
+      d[4 * i] = parseInt(hex.substr(1, 2), 16);
+      d[4 * i + 1] = parseInt(hex.substr(3, 2), 16);
+      d[4 * i + 2] = parseInt(hex.substr(5, 2), 16);
+      d[4 * i + 3] = 255;
+    }
+    c.getContext('2d').putImageData(img, 0, 0);
+    return c;
+  }
+  function renderHearts() {
+    const el = q$('hearts');
+    el.replaceChildren();
+    for (let i = 0; i < 3; i++) {
+      const c = heartCanvas('fx_heart');
+      c.className = 'heart';
+      el.append(c);
+    }
+  }
+  function loseHeart() {
+    const heart = q$('hearts').children[lives];
+    if (!heart) return;
+    const broken = heartCanvas('fx_heart_broken');
+    broken.className = 'heart breaking';
+    heart.replaceWith(broken);
+    broken.addEventListener('animationend', () => { broken.className = 'heart lost'; });
+  }
+  function pulseHearts() {
+    for (const h of q$('hearts').children) {
+      if (h.classList.contains('lost')) continue;
+      h.classList.remove('pulse');
+      void h.offsetWidth;
+      h.classList.add('pulse');
+    }
+  }
+
   function show(screen) {
     if (screen !== 'quiz' && bodyAuto) setBody(false);
-    if (screen !== 'quiz') window.EMT_SCENE?.cruise();   // no quiz: the ambulance just drives
+    if (screen !== 'quiz') { window.EMT_SCENE?.cruise(); survival = false; }
     if (screen === 'start') renderStart();
     if (screen === 'browse') renderBrowse();
+    if (screen === 'themes') renderThemes();
+    if (scene) renderBadge();
+    $('themes').hidden = screen !== 'themes';
     browseEl.hidden = screen !== 'browse';
     startForm.hidden = screen !== 'start';
     quizEl.hidden = screen !== 'quiz';
@@ -181,10 +271,20 @@
   startForm.addEventListener('submit', (e) => {
     e.preventDefault();
     if (toTests()) { location.href = 'test.html'; return; }
-    deck = buildDeck(pool(), Math.min(QUIZ_LEN, pool().length));
+    if (isSurvival()) {
+      deck = shuffled(WHICH.vocab());
+      survival = true;
+      lives = 3;
+      survived = 0;
+    } else {
+      deck = buildDeck(pool(), Math.min(QUIZ_LEN, pool().length));
+      survival = false;
+    }
     history = [];
     asked = 0;
     show('quiz');
+    if (survival) { renderHearts(); q$('hearts').hidden = false; }
+    else q$('hearts').hidden = true;
     window.EMT_SCENE?.round(deck.length);   // the helicopter comes once a round (js/scene.js)
     window.EMT_SCENE?.drive();   // off to the first stop while the first card is read
     nextQuestion();
@@ -194,7 +294,9 @@
     question = deck.pop();
     asked++;
     answered = false;
-    q$('progress').textContent = t('quiz.progress', { n: asked, total: asked + deck.length });
+    q$('progress').textContent = survival
+      ? t('survival.progress', { n: survived })
+      : t('quiz.progress', { n: asked, total: asked + deck.length });
     q$('topic').textContent = t('quiz.topic.' + question.topic);
     q$('prompt').textContent = question.prompt;
     showFocus();
@@ -203,6 +305,7 @@
     else if (bodyAuto) setBody(false);
     else syncBody();
     q$('result').hidden = q$('override').hidden = true;
+    q$('reveal').textContent = t(survival ? 'survival.reveal' : 'quiz.reveal');
     guessInput.value = '';
     guessInput.disabled = false;
     submitBtn.disabled = true;
@@ -222,6 +325,10 @@
     const score = right ? 1 : result?.credit ?? 0;
     history.push({ question, right, score, given: guess && guess.trim(), answer: question.answer });
     STATS.record(question.id, score);
+    if (survival) {
+      if (score >= 1) { survived++; pulseHearts(); }
+      else { lives--; loseHeart(); }
+    }
     window.EMT_SCENE?.react(right ? 'right' : score ? 'partial' : 'wrong');   // round the ambulance (js/scene.js)
     window.EMT_SCENE?.drive();   // the ambulance leaves for its next stop
     const verdict = q$('verdict');
@@ -234,7 +341,7 @@
     q$('keys').replaceChildren(...(result ? question.keys.map((idea, i) => {
       const li = document.createElement('li');
       li.className = result.hit.includes(i) ? 'right' : 'wrong';
-      li.textContent = (result.hit.includes(i) ? '✓ ' : '✗ ') + idea[0];
+      li.textContent = t(result.hit.includes(i) ? 'quiz.keyFound' : 'quiz.keyMissing', { idea: idea[0] });
       return li;
     }) : []));
     q$('keys').hidden = !result;
@@ -246,11 +353,11 @@
     // A printed source (the notecards' textbook) has no link.
     const href = question.url ?? src.url;
     if (href) q$('source').href = href; else q$('source').removeAttribute('href');
-    q$('override').hidden = !result || right;
+    q$('override').hidden = survival || !result || right;
     q$('result').hidden = false;
     q$('reveal').hidden = submitBtn.hidden = true;
     guessInput.disabled = true;
-    q$('next').textContent = t(deck.length ? 'quiz.next' : 'quiz.finish');
+    q$('next').textContent = t(!deck.length || (survival && lives <= 0) ? 'quiz.finish' : 'quiz.next');
     q$('next').hidden = false;
     q$('next').focus();
   }
@@ -278,13 +385,25 @@
     q$('focus').setAttribute('aria-pressed', on);
   }
   q$('focus').addEventListener('click', () => { FOCUS.toggle(question.id); showFocus(); });
-  q$('next').addEventListener('click', () => (deck.length ? nextQuestion() : finishQuiz()));
+  q$('next').addEventListener('click', () => {
+    if (survival && lives <= 0) finishQuiz();
+    else if (deck.length) nextQuestion();
+    else finishQuiz();
+  });
   q$('quit').addEventListener('click', () => show('start'));
   $('done-again').addEventListener('click', () => show('start'));
 
   function finishQuiz() {
+    const wasSurvival = survival, svCount = survived;
     const right = GRADE.total(history), total = history.length;
-    $('done-score').textContent = t('done.score', { right: GRADE.points(right), total, pct: Math.round((100 * right) / total) });
+    if (wasSurvival) {
+      const cleared = !deck.length && lives > 0;
+      $('done').querySelector('h2').textContent = t(cleared ? 'survival.cleared' : 'survival.gameover');
+      $('done-score').textContent = t(cleared ? 'survival.victory' : 'survival.score', { n: svCount, total });
+    } else {
+      $('done').querySelector('h2').textContent = t('done.title');
+      $('done-score').textContent = t('done.score', { right: GRADE.points(right), total, pct: Math.round((100 * right) / total) });
+    }
     const topics = [...new Set(history.map((h) => h.question.topic))];
     $('done-topics').replaceChildren(...topics.map((topic) => {
       const of = history.filter((h) => h.question.topic === topic);
@@ -307,8 +426,14 @@
       li.append(prompt, detail);
       return li;
     }));
+    const award = EMT_PROGRESS.award(right / total, null, wasSurvival ? svCount : undefined);
+    if (wasSurvival) award.gameLabel = 'reward.survived';
+    $('done-reward').replaceChildren(REWARD.panel(award, scene && useTheme));
+    q$('hearts').hidden = true;
+    survival = false;
     show('done');
-    $('done-again').focus();
+    $('done-again').focus({ preventScroll: true });
+    window.scrollTo(0, 0);
   }
 
   // Browse: every question of the chosen set with its answer, in bank
@@ -404,9 +529,13 @@
     removeEventListener('keydown', demoKey);
     removeEventListener('pointerdown', endDemo);
     scene.demo(false);
+    // The demo previews every theme; a locked one isn't kept.
+    if (!EMT_PROGRESS.unlocked(scene.level)) scene.setLevel(EMT_PROGRESS.allowed(demoFrom));
     show('start');
   }
+  let demoFrom = null;
   demoBtn.addEventListener('click', () => {
+    demoFrom = scene.level;
     document.body.classList.add('demo');
     scene.demo(true);
     addEventListener('keydown', demoKey);
@@ -414,5 +543,5 @@
   });
 
   // For tools/check.py. Not used by the page itself.
-  window.CARDS_DEBUG = { pool: POOL, chosen: pool, question: () => question, frame: () => frame, deck: () => deck, buildDeck };
+  window.CARDS_DEBUG = { renderThemes, pool: POOL, chosen: pool, question: () => question, frame: () => frame, deck: () => deck, buildDeck, survival: () => survival };
 })();

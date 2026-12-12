@@ -9,7 +9,8 @@
  * fixed seed as it goes, so it never runs out. After TimelineGuesser's
  * scenery.
  *
- * Levels (SCENERY_LEVELS, one per art style: vaporwave, alpine) swap all
+ * Levels (SCENERY_LEVELS, one per art style: vaporwave, alpine, soviet,
+ * medieval, murica, seattle) swap all
  * of it: each has its own palette, sprites (any size; anchors such as
  * wheels and doors come with them) and `look` - the sky, sun, mountain
  * ranges, road and shore that this file paints. The chosen one is
@@ -21,7 +22,7 @@
  *
  * window.EMT_SCENE: drive(), cruise(), setLevel(name), setArt(name, canvas,
  * w, h) for the pixel editor, show(name) to bring a sprite into view,
- * draw(), demo(on) (the art demo); arrive(), fly(), changeNext(), rescueAt(t), reactAt(t) for tests
+ * draw(), demo(on) (the art demo); arrive(), fly(), swap() (debug: change vehicles now), changeNext(), rescueAt(t), reactAt(t) for tests
  * and screenshots. A level change fires 'emt-level' on window.
  */
 (function () {
@@ -32,8 +33,9 @@
   var canvas = document.getElementById('scene');
   if (!canvas) return;
   var level = (function () { try { return localStorage.getItem(LEVEL_KEY); } catch (e) { return null; } })();
-  if (!LEVELS[level]) level = LEVELS.vaporwave ? 'vaporwave' : Object.keys(LEVELS)[0];
-  var SCENE, LOOK;                // the level's data and its look (set by useLevel)
+  if (window.EMT_PROGRESS) level = EMT_PROGRESS.allowed(level);   // locked themes (js/progress.js) fall back
+  if (!LEVELS[level]) level = LEVELS.seattle ? 'seattle' : Object.keys(LEVELS)[0];
+  var SCENE, LOOK, MAP;           // the level's data, its look and the scene's palette map (set by useLevel)
   var ctx = canvas.getContext('2d', { alpha: false });   // the street covers it all: opaque, so nothing is blended under it
 
   // --------------------------------------------------------------- constants
@@ -60,7 +62,7 @@
   var SKY_BANDS = 28;
   // A mountain range (look.ranges, far to near) drops by this share of the
   // camera's rise: more the nearer (faster) it is.
-  function rangeLift(rg) { return rg.depth * 3 + 0.2; }
+  function rangeLift(rg) { return rg.lift != null ? rg.lift : rg.depth * 3 + 0.2; }   // a range may set its own `lift`
   var MOTION = !matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // ---------------------------------------------------------------- helpers
@@ -105,9 +107,17 @@
   var SKY_ART = {};
   /** Makes `name` the level: its look, its sprites as canvases. */
   var edited = {};               // name -> the pixel editor's canvas (setArt), drawn as is
+  /** Puts back the sizes setArt changed (its w0/h0: the level's own). */
+  function restoreSizes(list) {
+    Object.keys(list).forEach(function (n) {
+      var sp = list[n];
+      if (sp.w0 != null) { sp.w = sp.w0; sp.h = sp.h0; }
+    });
+  }
   function useLevel(name) {
     level = name;
     SCENE = LEVELS[name] || { palette: {}, sprites: {}, sky: {}, look: {} };
+    [SCENE.sprites, SCENE.sky || {}].forEach(restoreSizes);   // the pixel editor's sizes went with its art
     rainSnap = true;
     SKY_ART = SCENE.sky || {};
     edited = {}; phase = null; kindsOf = {}; scenes = {}; rangeShapes = {}; fade = null;
@@ -116,14 +126,14 @@
     document.documentElement.dataset.level = name;
   }
 
-  /* ---- Day and night (a level with `phases`: Seattle, Alpine). The light follows
+  /* ---- Day and night (a level with `phases`: every level but vaporwave). The light follows
    * the player's clock: sunrise and sunset for Seattle (47.6N) on today's
    * date, solar noon about SUN_NOON (an hour later in summer time). By how
    * long the sun has left above the horizon (hours since sunrise or to
    * sunset; < 0 while down) it is day or a phase whose `up` it is within
    * (Seattle: `late` afternoon, a warming sky; `golden` sunset, pink and
    * orange, alpenglow; `dusk`, an afterglow, lights on; `night`). Each phase
-   * is a whole recoloured scene built by tools/seattle.py or tools/alpine.py (a palette map
+   * is a whole recoloured scene built by the level's tools/<level>.py (a palette map
    * and its own look), so every pixel stays in the palette; the sun and
    * moon arc across the sky with the hours. EMT_SCENE.setHour(h) pins it. */
   var SUN_NOON = 12.15;
@@ -157,8 +167,9 @@
     Object.keys(ps).forEach(function (n) { if (up <= ps[n].up && ps[n].up < at) { name = n; at = ps[n].up; } });
     return name;
   }
-  /* ---- Weather (a level with `weather`: Seattle, Alpine): clear, cloudy, rainy
-   * or stormy (Alpine: snowy or a blizzard), changing every `every` minutes of the real clock on a slow
+  /* ---- Weather (a level with `weather`: every level but vaporwave): clear,
+   * cloudy, rainy or stormy (Alpine: snowy or a blizzard; Soviet: snowy;
+   * Murica: dusty), changing every `every` minutes of the real clock on a slow
    * noise, picked by `odds` (listed mildest first). It moves one step of
    * that list a block at most - clear, cloudy, rainy, stormy and back -
    * however far the noise wants it, and rain builds up slowly (drawRain:
@@ -200,6 +211,7 @@
     var sc = sceneOf(name, w), e = sc.e;
     phase = sc.phase; weather = sc.weather;
     LOOK = e ? e.look : SCENE.look;
+    MAP = e && e.map || null;
     var got = buildScene(sc);
     art = got.art; rangeTiles = got.tiles;
   }
@@ -219,7 +231,8 @@
     if (got) { delete scenes[key]; return (scenes[key] = got); }   // the newest again
     var e = sc.e, map = e && e.map, skyMap = e && (e.sky_map || e.map), lights = e && e.lights, a = {};
     Object.keys(SCENE.sprites).forEach(function (n) { a[n] = edited[n] || spriteCanvas(SCENE.sprites[n], map, lights && SCENE.sprites[n].lit); });
-    Object.keys(SKY_ART).forEach(function (n) { a[n] = edited[n] || spriteCanvas(SKY_ART[n], skyMap); });
+    // `sky_map` is the clouds'; birds, planes and the blimp take the scene's `map`.
+    Object.keys(SKY_ART).forEach(function (n) { a[n] = edited[n] || spriteCanvas(SKY_ART[n], /^cloud/.test(n) ? skyMap : map); });
     got = scenes[key] = { art: a, tiles: {} };
     var keys = Object.keys(scenes);
     if (keys.length > SCENES_KEPT) delete scenes[keys[0]];
@@ -247,11 +260,40 @@
     if (!SCENE.phases) return false;
     var name = clockPhase().name, w = weatherAt(name);
     if (name === phase && w === weather) return false;
-    var was = phase && { LOOK: LOOK, art: art, tiles: rangeTiles, phase: phase, weather: weather, stars: skyBits.stars };
+    var was = phase && sceneVars();
     usePhase(name, w);
     fade = was && !rainSnap && MOTION && was.weather !== weather ? { from: was, t0: performance.now(), p: 0 } : null;
     dealSky(fade && was.LOOK);
     return true;
+  }
+  /* ---- A shooting star (a night look's `meteor`: head, trail and tail
+   * colours), on a clear night only. In some hours of the real clock
+   * (METEOR_ODDS) one streaks across the sky once, at a moment and on a
+   * path hashed from the hour, so never more than one an hour.
+   * EMT_SCENE.meteor() sends one now. */
+  var METEOR_ODDS = 0.25, METEOR_MS = 1200, METEOR_RUN = 64, METEOR_TRAIL = 20, meteorSent = null;
+  function meteorOn(ms) {
+    if (!MOTION || !LOOK.meteor || weather !== 'clear') return null;
+    if (meteorSent && ms - meteorSent.t0 >= 0 && ms - meteorSent.t0 < METEOR_MS) return meteorSent;
+    var hr = Math.floor(ms / 3600000);
+    if (hash(hr * 977 + 13) >= METEOR_ODDS) return null;
+    var t0 = hr * 3600000 + hash(hr * 977 + 14) * (3600000 - METEOR_MS);
+    return ms >= t0 && ms - t0 < METEOR_MS ? { t0: t0, seed: hr } : null;
+  }
+  /** Draws meteor `m` at `ms` (art px from the sky's top-left, base: the
+   * art row the street stands on): a staircase line falling out to the
+   * left or right from either side of the middle, its trail dotted at the end, shrinking away at the last. */
+  function drawMeteor(c, m, ms, cols, base) {
+    var p = (ms - m.t0) / METEOR_MS, mc = LOOK.meteor, h = function (k) { return hash(m.seed * 977 + k); };
+    var dir = h(15) < 0.5 ? -1 : 1, slope = 0.3 + h(16) * 0.3;    // out to a side, clear of the card in the middle
+    var x0 = cols * (0.5 + dir * (0.24 + h(17) * 0.06)), y0 = base * (0.05 + h(18) * 0.2);
+    var d = METEOR_RUN * p, len = Math.min(METEOR_TRAIL, d) * (p > 0.6 ? (1 - p) / 0.4 : 1);
+    for (var i = 0; i <= len; i++) {
+      var far = i / METEOR_TRAIL;
+      if (far > 0.6 && i % 2) continue;
+      c.fillStyle = i === 0 ? mc[0] : far < 0.35 ? mc[1] : mc[2];
+      c.fillRect(Math.round(x0 + dir * (d - i)) * S, Math.round(y0 + slope * (d - i)) * S, S, S);
+    }
   }
   /** Where the sun (or at night the moon) is: look.sun with its x and top
    * set by the clock, or null while it's down. */
@@ -337,13 +379,12 @@
       // A sprite with `once` stands once a zone; after that a pick of it is
       // its stand-in (`once` naming one) or something else (`once: true`).
       var one = SCENE.sprites[name].once;
-      if (one && once[name]) {
-        name = SCENE.sprites[one] ? one : pick(kinds(kind).filter(function (k) { return !once[k]; }), rnd, last);
-      } else if (one) once[name] = true;
+      if (one && once[name]) name = SCENE.sprites[one] ? one : pick(kinds(kind).filter(function (k) { return !once[k]; }), rnd, last);
+      if (SCENE.sprites[name].once) once[name] = true;   // (a re-pick may be another once sprite)
       if (x + w(name) > want && x > from + 8) break;
       var b = { name: name, x: x };
       if (name === 'hospital') {             // a helicopter on the roof, an ambulance in the bay
-        b.heli = hash(x * 7 + 3) < PAD_HELI_SHARE; b.bay = true; b.amb = null;   // some pads stand empty
+        b.heli = hash(x * 7 + 3) < PAD_HELI_SHARE; b.bay = true;   // some pads stand empty
         bays.push(x + BAY_AT);
       }
       s.buildings.push(b);
@@ -500,7 +541,7 @@
   var pull = null;               // the ambulance pulling out of the bay: { x0 }
   var roofB = null;              // the hospital whose roof the helicopter is on, or settling onto / lifting off
   var sw = null;                 // a vehicle change under way
-  var runs = 0, need = 1;        // drop-offs made in this vehicle; how many before changing
+  var runs = 0, need = 1;        // the helicopter's drop-offs made; how many before it's left at a hospital
   var callAt = 0, pickups = 0;   // this round: the pickup after which to call the helicopter (0: done)
   var CALL_AT = [1, 2];          // ... picked from these
   var AIRLIFT_MS = 2600;         // the camera's move up to the helicopter flying in
@@ -513,7 +554,7 @@
   var HOUSE_SHARE = 0.55;        // a pickup is at a house this often, when one is near
   var STOP_PAST = 14;            // art px the ambulance's rear stops past a door or wreck
   var BAY_AT = 2;                // a hospital's bay ambulance, art px from its left edge (far lane)
-  var AMB_RUNS = [1, 2], HELI_RUNS = [1, 2];   // drop-offs before changing vehicles at a hospital
+  var HELI_RUNS = [1, 2];        // the helicopter's drop-offs before it's left at a hospital
   var PAN_MS = 1600;             // the camera's move from one vehicle to the other
   var ALT = 150;                 // the helicopter's cruising height, clear of the towers
   var CAM_K = 0.75;              // the camera rises this much per art px it climbs
@@ -635,16 +676,11 @@
     rescue = { kind: trip.kind, at: trip.at, rear: trip.to, b: trip.b, t0: now };
     trip = null; mode = 'scene';
   }
-  /** At a hospital: leave this vehicle there and take the other. */
+  /** At a hospital: leave the helicopter on its pad and take the
+   * ambulance in its bay. (Into the helicopter is the airlift, below.) */
   function startSwitch(b) {
-    sw = { b: b, t0: performance.now(), from: dist, cam0: camAlt() };
-    if (veh === 'amb') {
-      b.amb = dist;                                   // ours stays parked at the door
-      sw.to = 'heli'; sw.x = b.x + SCENE.sprites.hospital.pad - HELI.skid; sw.cam1 = padAlt(b);
-    } else {
-      b.heli = true;                                  // ours stays on the pad
-      sw.to = 'amb'; sw.x = b.x + BAY_AT; sw.cam1 = 0;
-    }
+    b.heli = true;                                    // ours stays on the pad
+    sw = { b: b, t0: performance.now(), from: dist, cam0: camAlt(), x: b.x + BAY_AT, cam1: 0 };
     sw.cam = sw.cam0;
     veh = 'none'; mode = 'switch'; trip = null;
   }
@@ -662,10 +698,9 @@
   function endSwitch() {
     var b = sw.b;
     dist = sw.airlift ? airliftAt(1).x : sw.x; pos = Math.round(dist); v = sw.airlift ? AIRLIFT_V : 0;
-    if (sw.airlift || sw.to !== 'heli') roofB = null;
+    roofB = null;
     if (sw.airlift) { veh = 'heli'; alt = AIRLIFT_IN[1]; spin = 1; need = between2(HELI_RUNS); }   // on in the air
-    else if (sw.to === 'heli') { b.heli = false; roofB = b; veh = 'heli'; alt = sw.cam1; spin = 0; need = between2(HELI_RUNS); }
-    else { b.bay = false; veh = 'amb'; alt = 0; pull = { x0: dist }; need = between2(AMB_RUNS); }
+    else { b.bay = false; veh = 'amb'; alt = 0; pull = { x0: dist }; street.parked = null; }   // (the one left for the airlift is long gone)
     runs = 0; lift0 = sw.airlift ? alt - LIFT_CLEAR : alt;   // already clear: no hover before moving off
     var then = sw.then;
     sw = null;
@@ -772,7 +807,8 @@
     }
     var key = sunKey + ':' + Math.round(dist * S * (window.devicePixelRatio || 1)) + ':' + Math.floor(now / FLASH_MS) % 2 +
       (framedMs ? ':' + Math.floor(now / framedMs) : '') +
-      (mode === 'scene' || mode === 'switch' || fx || fade || veh === 'heli' ? ':' + Math.floor(now / 40) : '');
+      (mode === 'scene' || mode === 'switch' || fx || fade || veh === 'heli' ? ':' + Math.floor(now / 40) : '') +
+      (meteorOn(Date.now()) ? ':m' + Math.floor(now / 25) : '');
     if (key !== drawn) { drawn = key; drawStreet(now); }
     drawRain(now);                                     // every frame while it rains: smooth
     requestAnimationFrame(tick);
@@ -847,8 +883,7 @@
    * pixel at a time into 1x tiles, RANGE_TILE art px wide, cached until the
    * level or its art changes, then scaled up and slid like the plain ones.
    * Heights are art rows above the street's base. */
-  var RANGE_TILE = 256, rangeTiles = {};
-  var BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+  var RANGE_TILE = 256, rangeTiles;   // (set by usePhase, above: no initialiser here, or it would orphan the first scene's)
   function bayer(x, y) { return (BAYER[(y & 3) * 4 + (x & 3)] + 0.5) / 16; }
   function noise1(x, seed) {                 // smooth value noise, 0..1
     var i = Math.floor(x), f = x - i;
@@ -915,7 +950,7 @@
   function landmark(k, rg) {
     var lm = rg.landmarks, sd = rangeSeed(rg);
     if (!lm || hash(k * 977 + sd) >= lm.share) return null;
-    var names = kinds('far');
+    var names = lm.names ? kinds('far').filter(function (n) { return lm.names.indexOf(n) >= 0; }) : kinds('far');   // a range may name its own
     if (!names.length) return null;
     var total = names.reduce(function (t, n) { return t + SCENE.sprites[n].weight; }, 0), roll = hash(k * 31 + sd + 5) * total, name = names[0];
     for (var i = 0; i < names.length; i++) { roll -= SCENE.sprites[names[i]].weight; if (roll < 0) { name = names[i]; break; } }
@@ -951,7 +986,7 @@
     // A forest range's tile has room for its firs and its tallest building.
     var far = kinds('far').reduce(function (m, n) { return Math.max(m, SCENE.sprites[n].h); }, 0);
     if (!rg.style) return Math.ceil(rg.rise + 29 * (rg.amp || 1)) + (rg.rough || 0) + 2;   // peaks() tops out at 29 * amp
-    return Math.ceil(rg.rise + rg.height + (rg.style === 'forest' ? Math.max(14, far + 2) : 4)) + 1;
+    return Math.ceil(rg.rise + rg.height + (rg.style === 'forest' || rg.style === 'fields' || rg.style === 'woods' ? Math.max(14, far + 2) : 4)) + 1;
   }
   function hexRgb(hex) { return [1, 3, 5].map(function (k) { return parseInt(hex.substr(k, 2), 16); }); }
   /* A tile is painted in two steps: its shape (`rangeShape`: which of the
@@ -992,8 +1027,8 @@
     }
     g.putImageData(img, 0, 0);
     sh.lms.forEach(function (lm) {               // distant buildings, standing on their knolls
-      var a = art[lm.name];
-      if (a) g.drawImage(a, lm.x - t * T, M - lm.foot - a.height + 1);
+      var a = art[lm.name], sp = SCENE.sprites[lm.name];
+      if (a && !(sp.frames && MOTION)) g.drawImage(a, lm.x - t * T, M - lm.foot - a.height + 1);   // turning ones: live (spinners)
     });
     cv.top = sh.top;
     var keys = Object.keys(rangeTiles);
@@ -1060,6 +1095,12 @@
         }
         if (top < rg.rise) for (e = 0; e < rg.rise; e++) set(x, M - 1 - e, C_FOOT);   // never below its rise
       }
+    } else if (rg.style === 'fields') {
+      fieldsShape(rg, x0, T, M, set, lms);
+    } else if (rg.style === 'woods') {
+      woodsShape(rg, x0, T, M, set, lms);
+    } else if (rg.style === 'mesa') {
+      mesaShape(rg, x0, T, M, set);
     } else {                                    // forest: snowy ground, then rows of firs
       var G = [];
       for (var xf = 0; xf < T; xf++) {
@@ -1090,7 +1131,7 @@
               var lx = tx2 - x0;
               if (lx < 0 || lx >= T) continue;
               var tc = tx2 > tx ? C_TREE_LIT : C_TREE;
-              if (dn === 0 || (dn % 3 === 1 && tx2 <= tx - half + 1 && dn > 1) || (dn % 3 === 1 && tx2 === tx)) tc = tx2 > tx ? C_TIP_SHADE : C_TIP;
+              if (dn === 0 || (dn % 3 === 1 && tx2 <= tx - half + 1 && dn > 1) || (dn % 3 === 1 && tx2 === tx)) tc = C_TIP;
               set(lx, M - 1 - ty, tc);
             }
           }
@@ -1106,6 +1147,204 @@
     var keys = Object.keys(rangeShapes);
     if (keys.length > 96) keys.slice(0, 48).forEach(function (k) { delete rangeShapes[k]; });
     return (rangeShapes[key] = { codes: codes, top: top, lms: lms, M: M });
+  }
+
+  /** A `fields` range (medieval): rolling hills (the forest range's
+   * ground and knolls) under a patchwork of fields - pasture (`ground`),
+   * hay meadow (`snow`), wheat (`tip`), plough (`rock`, flecked
+   * `rock_dark`) - each its shaded variant, dithered in, on slopes facing
+   * away from the sun. Seen across a valley: the fields bunch up and
+   * shrink towards the crest (bands on a log scale down from it), their
+   * edges blend (a dither into the neighbouring field), dotted hedges
+   * (`tree`) run along the contours, and a haze (`fill`) thickens towards
+   * the crest. Copses and lone trees, fuzzy-edged, smaller up the slope. */
+  var FIELD_W = 26;
+  function hazeAt(rg, down) {
+    var hz = rg.haze || 0;
+    return hz ? Math.max(0, Math.min(1, hz * (1 - down / (rg.haze_rows || 24)))) : 0;
+  }
+  function fieldsShape(rg, x0, T, M, set, lms) {
+    var sd = rangeSeed(rg), G = [];
+    for (var x = 0; x < T; x++) {
+      var u = x0 + x, f = forestAt(u, rg), gTop = Math.round(f.ground);
+      G[x] = f.ground;
+      if (f.lm && lms.indexOf(f.lm) < 0) lms.push(f.lm);
+      var rising = (forestGround(u + 6, rg) - forestGround(u - 6, rg)) / 3;   // > 0: facing away from the sun
+      for (var e = gTop; e >= 0; e--) {
+        var b4 = bayer(u, e), away = b4 < Math.max(0, Math.min(1, rising + 0.15));
+        var down = f.ground - e, dw = Math.max(0, down + (noise1(u / 23, sd + 21) - 0.5) * 3);
+        var pos = Math.log(1 + dw / 3) / 0.3, band = Math.floor(pos), inBand = pos - band;
+        var scale = 0.4 + Math.min(1, down / 30) * 0.8;          // fields narrower far off, up the slope
+        var lean = (hash(band * 17 + sd + 3) - 0.5) * 3;
+        var cu = (u + (noise1(u / 41 + band, sd + 11) - 0.5) * 14) / scale + band * 9 + inBand * lean * 5;
+        var cell = Math.floor(cu / FIELD_W), inCell = cu / FIELD_W - cell;
+        var kb = band, kc = cell;                                // soft edges: dither into the neighbour
+        if (inBand < 0.25 && bayer(u + 2, e + 1) < (0.25 - inBand) * 2) kb = band - 1;
+        if (inCell < 0.1 && bayer(u + 1, e + 3) < (0.1 - inCell) * 5) kc = cell - 1;
+        var kind = hash(kc * 37 + kb * 101 + sd), col;
+        if (kind < 0.42) col = away ? C_GROUND_SHADE : C_GROUND;
+        else if (kind < 0.6) col = away ? C_TIP_SHADE : C_TIP;
+        else if (kind < 0.76) col = away ? C_SNOW_SHADE : C_SNOW;
+        else col = away || hash(u * 3 + e * 7) < 0.15 ? C_ROCK_SHADE : C_ROCK;
+        if (down > 3 && inBand < 0.12 && (u + e) % 2 === 0 && hash(kc * 7 + band * 13 + sd + 1) < 0.65) col = C_TREE;   // a dotted hedge
+        if (f.lm && down < 3) col = away ? C_GROUND_SHADE : C_GROUND;          // the knoll's green
+        if (b4 < hazeAt(rg, down)) col = C_FILL;
+        set(x, M - 1 - e, col);
+      }
+    }
+    // Copses and lone trees: round, lit on the upper right, fuzzy-edged.
+    for (var tk = Math.floor((x0 - 10) / 7); tk * 7 < x0 + T + 10; tk++) {
+      var h0 = hash(tk * 19 + sd + 4);
+      if (h0 > (rg.copses || 0.35)) continue;
+      var tx = tk * 7 + Math.floor(hash(tk * 5 + sd) * 7);
+      if (landmarkNear(tx, rg)) continue;
+      var gx = tx - x0, gnd = gx >= 0 && gx < T ? G[gx] : forestAt(tx, rg).ground;
+      var depth = 2 + hash(tk * 23 + sd) * rg.height * 0.7, cy = gnd - depth;
+      var sc = 0.5 + Math.min(1, depth / 30) * 0.7;
+      var n = h0 < 0.12 ? 1 : 2 + Math.floor(hash(tk * 29 + sd) * 3);
+      for (var b = 0; b < n; b++) {
+        var bx = tx + (b - (n - 1) / 2) * 3 * sc, by = cy + (b % 2) * 1.5 * sc, r = (n === 1 ? 2 : 2.6) * sc;
+        for (var yy = Math.floor(by - r); yy <= Math.ceil(by + r + 1); yy++) {
+          for (var xx = Math.floor(bx - r); xx <= Math.ceil(bx + r); xx++) {
+            var lx = xx - x0;
+            if (lx < 0 || lx >= T || yy < 0 || yy >= M) continue;
+            var dx = xx + 0.5 - bx, dy = yy + 0.5 - by, d2 = dx * dx + dy * dy, bb = bayer(xx, yy);
+            if (d2 > r * r || (d2 > r * r * 0.6 && bb < 0.5)) continue;
+            var lt = (dx * 0.55 + dy * 0.85) / r + (bb - 0.5) * 0.5, cc = lt > 0.1 ? C_TREE_LIT : C_TREE;
+            if (bb < hazeAt(rg, depth)) cc = C_FILL;
+            set(lx, M - 1 - yy, cc);
+          }
+        }
+      }
+    }
+  }
+  /** A `mesa` range (murica): red-rock mesas, buttes and spires on a
+   * desert floor. Per `spread` slot one or two flat-topped blocks (front
+   * ones, by z, hide those behind): a pale caprock (`snow`, `snow_shade` on
+   * its shaded end) over a dark undercut line, sheer walls (a slight
+   * batter, ragged edges) in horizontal strata - `rock` on the sunlit face,
+   * `rock_shade` on the left end, pale bands `tip`/`tip_shade`, `rock_dark`
+   * seams and desert-varnish streaks running down from the cap - standing on
+   * a talus apron (`ground`, `ground_shade` on the left, boulders) that
+   * spreads to the floor (`foot`), dotted with sage (`tree`, `tree_lit`). */
+  function mesaBlocks(k, rg) {
+    var sd = rangeSeed(rg), spread = rg.spread || 70, out = [];
+    var big = 0.55 + 0.45 * noise1(k / 4, sd + 1);
+    for (var j = 0; j < 2; j++) {
+      var h0 = hash(k * 97 + j * 13 + sd);
+      if (h0 > (j ? 0.55 : 0.92)) continue;
+      var kind = hash(k * 59 + j * 5 + sd), w, hf, sc = rg.scale || 1;
+      if (kind < 0.45) { w = 12 + hash(k * 37 + j + sd) * 24; hf = 0.45 + 0.3 * h0; }        // mesa
+      else if (kind < 0.86) { w = 4 + hash(k * 37 + j + sd) * 6; hf = 0.6 + 0.4 * h0; }       // butte
+      else { w = 1.5 + hash(k * 37 + j + sd) * 1.5; hf = 0.7 + 0.3 * h0; }                    // spire
+      w *= sc;
+      var top = rg.rise + rg.height * hf * big;
+      out.push({
+        x: k * spread + Math.floor(hash(k * 31 + j * 7 + sd) * spread), w: w, top: top,
+        talus: rg.rise + (top - rg.rise) * (0.16 + 0.14 * hash(k * 43 + j + sd)) * (w < 4 ? 0.6 : 1),
+        kt: 0.75 + hash(k * 41 + j + sd) * 0.45, z: hash(k * 53 + j + sd), id: k * 2 + j
+      });
+    }
+    return out;
+  }
+  function mesaShape(rg, x0, T, M, set) {
+    var sd = rangeSeed(rg), spread = rg.spread || 70, reach = 40 + rg.height * 1.6, bl = [];
+    for (var k = Math.floor((x0 - reach) / spread) - 1; k <= Math.floor((x0 + T + reach) / spread) + 1; k++) bl = bl.concat(mesaBlocks(k, rg));
+    bl.sort(function (a, b) { return b.z - a.z; });            // front first
+    var strata = rg.strata || 3.4;
+    for (var x = 0; x < T; x++) {
+      var u = x0 + x, col_ = bl.filter(function (p) {   // the blocks reaching this column
+        return Math.abs(u + 0.5 - p.x) <= p.w + 3 + Math.max(0, p.talus) / p.kt;
+      });
+      for (var e = M - 1; e >= 0; e--) {
+        var on = null, cliff = false;
+        for (var q = 0; q < col_.length; q++) {
+          var p = col_[q], d = u + 0.5 - p.x, ad = Math.abs(d);
+          var topHere = p.top + (noise1(u / 3, sd + p.id) - 0.5) * 1.2;
+          var wall = p.w + Math.max(0, topHere - e) * 0.06 + (noise1(e / 2.2, sd + p.id * 7 + (d < 0 ? 3 : 0)) - 0.5) * 2.2;
+          if (e <= topHere && ad <= wall && e > p.talus - 1) { on = p; cliff = true; break; }
+          var ts = p.talus - Math.max(0, ad - p.w) * p.kt + (noise1(u / 4, sd + p.id * 5) - 0.5) * 1.6;
+          if (e <= ts) { on = p; cliff = false; break; }
+        }
+        if (!on) {
+          if (e < rg.rise) set(x, M - 1 - e, hash(u * 7 + e * 131 + sd) < 0.05 ? C_TREE : C_FOOT);
+          continue;
+        }
+        var b4 = bayer(u, e), dd = u + 0.5 - on.x, col;
+        var left = dd < -on.w + Math.max(1.2, on.w * 0.35) + (b4 - 0.5) * 2.5;     // the end away from the sun
+        if (cliff) {
+          var below = on.top - e;
+          if (below < 2.2) col = left ? C_SNOW_SHADE : C_SNOW;                       // the caprock
+          else if (below < 3.2 && b4 < 0.75) col = C_ROCK_DARK;                     // its undercut shadow
+          else {
+            var band = (e - rg.rise) / strata + (noise1(u / 9, sd + 4) - 0.5) * 0.8, bi = Math.floor(band), bf = band - bi;
+            var pale = hash(bi * 29 + sd + 6) < 0.35;
+            col = pale ? (left ? C_TIP_SHADE : C_TIP) : (left ? C_ROCK_SHADE : C_ROCK);
+            if (bf < 0.18 && hash(bi * 11 + sd) < 0.6 && b4 < 0.7) col = left ? C_ROCK_DARK : C_ROCK_SHADE;   // a seam
+            var streak = noise1(u / 1.6, sd + 8 + on.id);                          // desert varnish down from the cap
+            if (streak > 0.68 && below < 4 + (streak - 0.68) * 90 && !left) col = (b4 < 0.5 ? C_ROCK_DARK : C_ROCK_SHADE);
+            if (left && bayer(u + 1, e + 2) < 0.18) col = C_ROCK_DARK;              // fissures in the shade
+          }
+        } else {
+          var shadeT = dd < 0 && (dd < -on.w || left);
+          col = shadeT ? C_GROUND_SHADE : C_GROUND;
+          var h1 = hash(u * 13 + e * 71 + sd);
+          if (h1 < 0.07) col = C_ROCK_DARK;                                          // a boulder
+          else if (h1 < 0.1) col = C_ROCK_SHADE;
+          else if (e < on.talus * 0.6 + rg.rise * 0.4 && h1 > 0.95) col = h1 > 0.98 ? C_TREE_LIT : C_TREE;   // sage
+        }
+        var mist = rg.mist && (rg.mist[1] - e) / (rg.mist[1] - rg.mist[0]);   // haze over the feet of far ones
+        if (mist > 0 && b4 < mist) col = C_FOOT;
+        set(x, M - 1 - e, col);
+      }
+    }
+  }
+  /** A `woods` range (medieval): broadleaf woods as a soft canopy - rows
+   * of round crowns down the slope from the crest, back to front, each lit
+   * on its upper right (`tree_lit`, a `tip` highlight), shaded below
+   * (`tree`, `tip_shade` in the hollows), their edges dithered so the
+   * mass reads as foliage at a distance; `ground` shows in clearings; a
+   * haze (`fill`, `haze`) over the far rows; distant buildings on knolls. */
+  function woodsShape(rg, x0, T, M, set, lms) {
+    var sd = rangeSeed(rg), G = [];
+    for (var x = 0; x < T; x++) {
+      var u = x0 + x, f = forestAt(u, rg), gTop = Math.round(f.ground);
+      G[x] = f.ground;
+      if (f.lm && lms.indexOf(f.lm) < 0) lms.push(f.lm);
+      for (var e = gTop; e >= 0; e--) {
+        var col = bayer(u, e) < 0.2 ? C_GROUND_SHADE : C_GROUND;
+        if (!f.lm || f.ground - e > 3) col = C_TIP_SHADE;        // under the canopy
+        if (bayer(u, e) < hazeAt(rg, f.ground - e)) col = C_FILL;
+        set(x, M - 1 - e, col);
+      }
+    }
+    var ROWS = rg.tree_rows || 6, GAP = rg.row_gap || 3.5, CR = rg.crown || 3.2;
+    for (var row = 0; row < ROWS; row++) {
+      for (var tk = Math.floor((x0 - 10) / 4); tk * 4 < x0 + T + 10; tk++) {
+        var cx = tk * 4 + hash(tk * 5 + row * 71 + sd) * 4;
+        if (landmarkNear(cx, rg)) continue;
+        if (noise2(cx / 37, row / 3, sd + 9) > (rg.clearings || 0.8)) continue;
+        var gx = Math.round(cx) - x0, gnd = gx >= 0 && gx < T ? G[gx] : forestAt(cx, rg).ground;
+        var cy = gnd - row * GAP + (hash(tk * 3 + row * 11 + sd) - 0.5) * 1.6 - (row ? 0 : 1);
+        var r = CR * (0.75 + hash(tk * 11 + row * 17 + sd) * 0.5);
+        var hz = hazeAt(rg, row * GAP);
+        for (var yy = Math.floor(cy - r); yy <= Math.ceil(cy + r); yy++) {
+          for (var xx = Math.floor(cx - r); xx <= Math.ceil(cx + r); xx++) {
+            var lx = xx - x0;
+            if (lx < 0 || lx >= T || yy < 0 || yy >= M) continue;
+            var dx = xx + 0.5 - cx, dy = yy + 0.5 - cy, d2 = dx * dx + dy * dy, bb = bayer(xx, yy);
+            if (d2 > r * r || (d2 > r * r * 0.8 && bb < 0.35)) continue;   // a fuzzy edge
+            var lt = (dx * 0.55 + dy * 0.85) / r + (bb - 0.5) * 0.25, c;
+            if (lt > 0.6) c = C_TIP;
+            else if (lt > 0.0) c = C_TREE_LIT;
+            else if (lt > -0.65) c = C_TREE;
+            else c = C_TIP_SHADE;
+            if (bb < hz) c = C_FILL;
+            set(lx, M - 1 - yy, c);
+          }
+        }
+      }
+    }
   }
 
   /** The whole scene: the street, then the rain over it. */
@@ -1135,8 +1374,8 @@
   }
   /** The scene drawn with: read (no argument) or set. */
   function sceneVars(v) {
-    if (!v) return { LOOK: LOOK, art: art, tiles: rangeTiles, phase: phase, weather: weather, stars: skyBits.stars };
-    LOOK = v.LOOK; art = v.art; rangeTiles = v.tiles; phase = v.phase; weather = v.weather; skyBits.stars = v.stars;
+    if (!v) return { LOOK: LOOK, MAP: MAP, art: art, tiles: rangeTiles, phase: phase, weather: weather, stars: skyBits.stars };
+    LOOK = v.LOOK; MAP = v.MAP; art = v.art; rangeTiles = v.tiles; phase = v.phase; weather = v.weather; skyBits.stars = v.stars;
   }
   var streetDrop = 0;            // CSS px the street layer was last drawn lowered by (the camera up)
   function paint(now) {
@@ -1189,6 +1428,8 @@
       c.fillStyle = st.c;
       c.fillRect(snap(x), Math.round(st.v * horizon * 0.8 / S) * S, st.big ? 2 * S : S, st.big ? 2 * S : S);
     });
+    var met = meteorOn(Date.now());
+    if (met) drawMeteor(c, met, Date.now(), cols, base);
 
     // The sun: a disc (look.sun: `share` of the rows across, at `x` of the
     // width, `y` radii over the base or `top` of the way down to it),
@@ -1273,7 +1514,19 @@
         if (!rg.style && bottom > foot) c.drawImage(tile, 0, M - 1, T, 1, tx, foot, T * S, bottom - foot);
       }
       if (rg.style && bottom > foot) { c.fillStyle = rg.foot; c.fillRect(0, foot, vw, bottom - foot); }
-      if (rg.landmarks) plumes(rg, u0, shift);
+      if (rg.landmarks) { spinners(rg, u0, shift); plumes(rg, u0, shift); }
+    }
+    /* Distant buildings with `frames` (windmills): left out of the range's
+     * cached tile and drawn here each frame, at the frame of the time. */
+    function spinners(rg, u0, shift) {
+      if (!MOTION) return;
+      for (var k = Math.floor((u0 - 80) / LANDMARK_EVERY); k <= Math.floor((u0 + cols + 40) / LANDMARK_EVERY); k++) {
+        var lm = landmark(k, rg), sp = lm && SCENE.sprites[lm.name];
+        if (!sp || !sp.frames) continue;
+        var f = Math.floor(now / sp.frame_ms) % sp.frames, a = art[f ? lm.name + '_f' + f : lm.name];
+        framedMs = framedMs ? Math.min(framedMs, sp.frame_ms) : sp.frame_ms;
+        if (a) c.drawImage(a, (lm.x - u0) * S + shift, (base + 2 - lm.foot - sp.h) * S, sp.w * S, sp.h * S);
+      }
     }
     /* Steam and smoke from the distant buildings' `plumes` (cooling towers,
      * stacks): puffs rise from each mouth `at` (sprite px), drifting right
@@ -1298,7 +1551,8 @@
                 if (dx * dx + dy * dy > rr * rr) continue;
                 var px = Math.round(cx + dx), py = Math.round(cy + dy);
                 if (bayer(px, py) < thin) continue;           // solid, then thinning away as it rises
-                c.fillStyle = pal[pl.c[dx + dy > rr * 0.5 ? 1 : 0]];
+                var hex = pal[pl.c[dx + dy > rr * 0.5 ? 1 : 0]];
+                c.fillStyle = MAP && MAP[hex] || hex;           // in the scene's light and weather
                 c.fillRect((px - u0) * S + shift, py * S, S, S);
               }
             }
@@ -1359,7 +1613,7 @@
     for (var dq = Math.floor(left / 16); dq * 16 < right; dq++) c.fillRect(sxOf(dq * 16), y * S, 8 * S, S);
     band(1, LOOK.road);
     band(NEAR_LANE, LOOK.road);
-    var beam = veh === 'amb' && beamArt();
+    var beam = veh === 'amb' && beamArt(now);
     if (beam) {                                           // headlamps after dark, on the road only
       var bLane = pull ? 1 - ease2((dist - pull.x0) / PULL_LEN) : 0;
       var bFoot = Math.round(nearFoot(base) - (nearFoot(base) - (road + FAR_LANE - 1)) * bLane);
@@ -1463,12 +1717,10 @@
       at(road + FAR_LANE, function () { put(wk.name, wk.x, road + FAR_LANE); smoke(wk, road + FAR_LANE, now); });
     });
 
-    // Hospitals' ambulances: one waiting in each bay (far lane), and ours
-    // where we left it for the helicopter.
+    // Hospitals' ambulances: one waiting in each bay (far lane).
     var foot = nearFoot(base);
     hospitals.forEach(function (p) {
       if (p.bay) at(farFoot, function () { drawAmb(p.x + BAY_AT, farFoot, 'ambulance', 0, 0); });
-      if (p.amb != null) at(foot, function () { drawAmb(p.amb, foot, 'ambulance', 0, 0); });
     });
     // Ours where we left it for the helicopter we called, and the
     // helicopter on its way in (in front: it lands in the near lane).
@@ -1615,6 +1867,12 @@
         d.y -= rows + R.len + 2; d.x = Math.random() * (cols + 2 * M) - M;
       }
       if (d.x < -M) d.x += cols + 2 * M; else if (d.x > cols + M) d.x -= cols + 2 * M;
+      if (R.dust) {                                    // blown dust: a short dash streaming sideways, bobbing on the gusts
+        var dy = d.y + R.dust.wave * Math.sin(tr * (1.3 + d.f) + i * 1.7), dl = 1 + Math.floor(hash(i * 13 + 3) * R.len);
+        if (c.fillStyle !== col) c.fillStyle = col;
+        c.fillRect(snap(d.x * S), snap(dy * S), dl * S, S);
+        return;
+      }
       if (FL) {                                        // a snowflake: a dot (or a 2px one) swaying as it falls
         var fx = d.x + FL.sway * Math.sin(tr * (0.9 + d.f) + i * 2.4), big = hash(i * 31 + 7) < FL.big ? 2 : 1;
         if (c.fillStyle !== col) c.fillStyle = col;
@@ -1694,22 +1952,35 @@
    * centre line and anything on it: no pixels are read back, which stalled
    * every frame and slowed the page down over time. */
   var BEAM_L = 64, BEAM_UP = 11, BEAM_DOWN = 3;      // reach ahead; rows above and below the wheels' row
+  // A sprite with a `torch` anchor (medieval: the driver holds one up)
+  // throws a small round pool instead, centred under the flame, at most
+  // two steps up; it flickers between two baked sizes while it moves.
+  var TORCH_R = 32, TORCH_FLICKER_MS = 150;
   var beamCache = {};
-  function beamArt() {
-    var map = LOOK.light, key = level + ':' + phase + ':' + weather;
+  function beamArt(now) {
+    var map = LOOK.light, amb = SCENE.sprites.ambulance, torch = amb.torch;
     if (!map) return null;
+    var fl = torch && MOTION ? Math.floor(hash(Math.floor(now / TORCH_FLICKER_MS)) * 2) : 0;
+    var key = level + ':' + phase + ':' + weather + ':' + fl;
     if (beamCache[key]) return beamCache[key];
-    var lamp = SCENE.sprites.ambulance.headlamp || [SCENE.sprites.ambulance.w - 2, 0];
+    var lamp = amb.headlamp || [amb.w - 2, 0];
     var cv = document.createElement('canvas'), H = BEAM_UP + BEAM_DOWN + 1;
-    cv.width = BEAM_L; cv.height = H;
+    var R = TORCH_R - fl * 2, W = torch ? 2 * R + 1 : BEAM_L;
+    cv.width = W; cv.height = H;
     var g = cv.getContext('2d');
     for (var ry = 0; ry < H; ry++) {
       var dy = ry - BEAM_UP + 4;                       // rows from the pool's middle (4 above the wheels' row)
       var fy = 1 - Math.pow(dy / (dy < 0 ? 7 : 6), 2);
-      for (var ax = 1; ax <= BEAM_L; ax++) {
-        var along = ax < 12 ? Math.pow(ax / 12, 1.5) : Math.exp(-(ax - 12) / 22);
-        var I = fy > 0 ? 1.25 * along * fy : 0;
-        var steps = Math.min(3, Math.floor(I * 3 + bayer(ax + 64, ry + 64)));
+      for (var ax = 1; ax <= W; ax++) {
+        var I, most = 3;
+        if (torch) {
+          var dx = (ax - 1 - R) / R, d2 = dx * dx + Math.pow(dy / (dy < 0 ? 8 : 5), 2);
+          I = d2 < 1 ? 1.05 * (1 - d2) : 0; most = 2;
+        } else {
+          var along = ax < 12 ? Math.pow(ax / 12, 1.5) : Math.exp(-(ax - 12) / 22);
+          I = fy > 0 ? 1.25 * along * fy : 0;
+        }
+        var steps = Math.min(most, Math.floor(I * most + bayer(ax + 64 - (torch ? R : 0), ry + 64)));
         if (steps <= 0) continue;
         var col = LOOK.road;
         for (var st = 0; st < steps; st++) col = map[col] || col;
@@ -1717,7 +1988,7 @@
         g.fillRect(ax - 1, ry, 1, 1);
       }
     }
-    cv.lamp = lamp[0] + 1;
+    cv.lamp = torch ? torch[0] - R : lamp[0] + 1;
     return (beamCache[key] = cv);
   }
   /** A helicopter at street x, skids on row foot: parked (rotor still,
@@ -1890,18 +2161,32 @@
       if (trip) arrive(performance.now());
       drawn = '';
     },
-    /** For tests and screenshots: into the helicopter, in the air. */
-    fly: function () {
+    /** For tests and screenshots: into the helicopter, in the air (at
+     * art px height h; default its cruising ALT). */
+    fly: function (h) {
       if (!MOTION) return;
       if (mode === 'switch') endSwitch();
       if (mode === 'scene') leave();
-      veh = 'heli'; alt = ALT; spin = 1; lift0 = alt; pull = null; roofB = null; runs = 0; need = between2(HELI_RUNS);
+      veh = 'heli'; alt = h == null ? ALT : h; spin = 1; lift0 = alt; pull = null; roofB = null; runs = 0; need = between2(HELI_RUNS);
       if (mode !== 'cruise') { trip = planStop(); mode = 'trip'; }
       drawn = '';
     },
     /** A quiz round of n cards begins: the helicopter is called in once in
      * it (after the first or second pickup), unless we're flying already. */
     round: function (n) { pickups = 0; callAt = veh === 'heli' || n < 3 ? 0 : between2(CALL_AT); },
+    /** Debug: change vehicles now. The ambulance calls in the helicopter
+     * (the airlift, played out); the helicopter drops straight to the road. */
+    swap: function () {
+      if (!MOTION) return;
+      if (mode === 'switch') endSwitch();
+      if (mode === 'scene') leave();
+      var cruising = mode === 'cruise';
+      if (veh === 'amb') { airlift(); if (cruising) sw.then = 'cruise'; return veh; }
+      veh = 'amb'; alt = 0; spin = 0; lift0 = 0; roofB = null; runs = 0; pull = { x0: dist };
+      if (cruising) trip = null; else { trip = planStop(); mode = 'trip'; }
+      drawn = '';
+      return veh;
+    },
     /** For tests: change vehicles at the next hospital drop-off. */
     changeNext: function () { need = 0; },
     /** For tests: the rescue loop's length in s (once it's been drawn). */
@@ -1929,25 +2214,50 @@
       window.dispatchEvent(new CustomEvent('emt-level', { detail: name }));
       drawn = ''; draw();
     },
-    /** The pixel editor's art in place of a sprite's (any size). */
+    /** The pixel editor's art in place of a sprite's (any size); a null
+     * canvas takes it away again (the level's own art, size and colours). */
     setArt: function (name, cv, wd, ht) {
       var sp = size(name);
       if (!sp) return;
+      if (sp.w0 == null) { sp.w0 = sp.w; sp.h0 = sp.h; }   // the level's own size (useLevel puts it back)
+      if (!cv) { wd = sp.w0; ht = sp.h0; }
       // A street sprite's new width moves everything after it: deal the
       // street again (the sky's clouds and same-width art need nothing).
       var moved = SCENE.sprites[name] === sp && sp.w !== wd;
       sp.w = wd; sp.h = ht;
-      art[name] = edited[name] = cv;
       scenes = {};                                        // the other scenes' copies are stale
-      if (sp.role === 'far') { rangeTiles = {}; rangeShapes = {}; }   // drawn into the ranges' tiles
+      if (sp.role === 'far') rangeShapes = {};            // drawn into the ranges' tiles
+      if (cv) { art[name] = edited[name] = cv; if (sp.role === 'far') rangeTiles = {}; }
+      else { delete edited[name]; usePhase(phase, weather); }   // rebuilt in this light and weather
       if (moved) resetStreet();
       drawn = '';
       draw();
     },
-    /** Jumps the street so the next place showing `name` is mid-screen. */
+    /** Jumps the street so the next place showing `name` is mid-screen (a
+     * far sprite: the next one on a range). */
     show: function (name) {
       var sp = SCENE.sprites[name];
       if (!sp || /^(vehicle|wheel|rescue|fx|rotor)$/.test(sp.role)) return;
+      if (sp.role === 'far') {                            // a distant building: the next one on a range, mid-screen
+        var half = window.innerWidth / S / 2, best = null;
+        LOOK.ranges.forEach(function (rg) {
+          if (!rg.landmarks) return;
+          for (var k = Math.floor((dist * rg.depth + half) / LANDMARK_EVERY) + 1, n = 0; n < 400; k++, n++) {
+            var lm = landmark(k, rg);
+            if (lm && lm.name === name) {
+              var d = (lm.x + lm.w / 2 - half) / rg.depth;
+              if (best === null || d < best) best = d;
+              break;
+            }
+          }
+        });
+        if (best !== null) {
+          if (mode === 'switch') endSwitch();
+          cruiseOn(); veh = 'amb'; alt = 0; pull = null;
+          dist = best; pos = Math.round(dist); drawn = ''; draw();
+        }
+        return;
+      }
       var mid = Math.round(window.innerWidth / S / 2) - ambX(), at = null;
       for (var reach = 2000; at === null && reach < 60000; reach *= 2) {
         dealTo(pos + reach);
@@ -1974,6 +2284,8 @@
      * clock's). `ease`: the rain builds up / dies away as the clock's would. */
     setWeather: function (w, ease) { weatherPin = w; rainSnap = !ease; if (!ease) phase = null; followClock(); clockTick = -1; drawn = ''; draw(); return weather; },
     get weather() { return weather; },
+    /** A shooting star now (it shows on a clear night only). */
+    meteor: function () { meteorSent = { t0: Date.now(), seed: Math.floor(Math.random() * 1e6) }; },
     get phase() { return phase; },
     /** For tests: the street dealt so far, and dealing it on to art x. */
     get street() { return street; },

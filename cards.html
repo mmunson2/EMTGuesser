@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-t="cards.title"></title>
 <link rel="stylesheet" href="css/styles.css">
+<script src="js/progress.js"></script>
 <script src="js/level.js"></script>
 </head>
 <body class="cards">
@@ -12,8 +13,8 @@
 <canvas id="scene" class="scene" aria-hidden="true"></canvas>
 <header class="bar">
   <h1 class="logo"><svg class="logo-art" role="img" data-t-aria-label="cards.title"><use href="#ico-logo"/></svg></h1>
-  <label class="bar-level"><span data-t="level.label"></span>
-    <select id="level" data-t-title="level.tip"></select></label>
+  <button type="button" class="bar-level" id="themes-open" data-t-title="themes.openTip">
+    <span data-t="level.label"></span> <b class="bar-badge" id="themes-badge"></b></button>
   <button type="button" class="tile-btn bar-dev" id="dev-open" data-t-title="dev.link" data-t-aria-label="dev.link"><svg class="icon" aria-hidden="true"><use href="#ico-devart"/></svg></button>
 </header>
 <main>
@@ -33,6 +34,15 @@
       <button type="submit" class="primary" id="start-go" data-t="start.go"></button>
     </div>
   </form>
+  <!-- Scenery: every theme as a tile, unlocked by player level (js/progress.js). -->
+  <section class="modal-card themes" id="themes" hidden>
+    <div class="browse-head">
+      <button type="button" class="browse-back" id="themes-back" data-t="browse.back"></button>
+      <h2 data-t="themes.title"></h2>
+    </div>
+    <div id="themes-status"></div>
+    <div class="theme-grid" id="themes-grid"></div>
+  </section>
   <section class="modal-card browse" id="browse" hidden>
     <div class="browse-head">
       <button type="button" class="browse-back" id="browse-back" data-t="browse.back"></button>
@@ -44,6 +54,7 @@
     <ol class="browse-list" id="browse-list"></ol>
   </section>
   <section class="quiz" id="quiz" hidden>
+    <div class="quiz-hearts" id="quiz-hearts" hidden></div>
     <div class="quiz-head">
       <span class="quiz-topic" id="quiz-topic"></span>
       <span class="quiz-progress" id="quiz-progress"></span>
@@ -55,7 +66,7 @@
              data-t-placeholder="quiz.textPlaceholder" data-t-aria-label="cards.answerLabel">
     </form>
     <div class="quiz-result" id="quiz-result" hidden>
-      <p class="quiz-verdict" id="quiz-verdict"></p>
+      <p class="quiz-verdict" id="quiz-verdict" aria-live="polite"></p>
       <ul class="quiz-keys" id="quiz-keys" hidden></ul>
       <p class="quiz-answer" id="quiz-answer"></p>
       <p class="quiz-explain" id="quiz-explain"></p>
@@ -75,6 +86,7 @@
   <section class="modal-card" id="done" hidden>
     <h2 data-t="done.title"></h2>
     <p class="done-score" id="done-score"></p>
+    <div id="done-reward"></div>
     <ul class="done-topics" id="done-topics"></ul>
     <ol class="done-list" id="done-list"></ol>
     <div class="modal-actions">
@@ -95,7 +107,7 @@
         <h2 id="dev-title" data-t="dev.title"></h2>
         <p class="sheet-line" data-t="dev.line"></p>
         <div class="dev-levels" id="dev-levels" role="tablist" data-t-aria-label="level.label"></div>
-        <div id="dev-list"></div>
+        <div id="dev-list" role="tabpanel"></div>
         <div class="sheet-actions">
           <button type="button" id="dev-close" class="primary" data-t="dev.close"></button>
         </div>
@@ -157,6 +169,7 @@
 <script src="js/icons.js"></script>
 <script src="js/scenery.js"></script>
 <script src="js/scene.js"></script>
+<script src="js/reward.js"></script>
 <script src="js/cards.js"></script>
 <script src="js/devart.js"></script>
 </body>

@@ -1397,6 +1397,7 @@ PHASES = {   # `up`: the phase holds while the sun has at most this many hours l
         "sky": ["#1a1c22", "#1f2e5a", "#1f2e5a", "#24508a"],
         "sun": {"moon": True, "colours": ["#e2f0f8", "#e2f0f8"], "slices": False, "share": 0.03, "r": [5, 9]},
         "stars": ["#e2f0f8", "#dfe5ea", "#f2c640", "#aab4bf"], "star_count": 70,
+        "meteor": ["#e2f0f8", "#dfe5ea", "#aab4bf"],             # a shooting star: head, trail, tail
         "sky_hide": ["floatplane"], "sky_swap": {"gull": "crow"},
         "light": LIGHT_MAP,
         "ranges": [

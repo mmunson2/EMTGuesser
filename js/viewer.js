@@ -1,5 +1,6 @@
-// The whole app: the 3D body (data/bodydata.js), hiding, the quiz and the
-// start and done screens.
+// The 3D viewer (index.html?viewer): the body (data/bodydata.js), hiding,
+// the click-the-body quiz with its start and done screens, and the embedded
+// body beside the notecards (`embed`, at the end).
 (function () {
   // t('quiz.wrong', { part: 'Liver' }) fills {part} placeholders.
   const t = (key, vars = {}) => (I18N[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '');
@@ -19,13 +20,15 @@
   const isVein = (pid) => /_veins?$/.test(pid) || pid === 'vena_cava';
   // The marks' colours and the background are the theme's (css/styles.css),
   // read again when the scenery level changes (js/level.js).
-  let HIGHLIGHT, RIGHT, WRONG, MISSED, BACKGROUND;
+  // A mark is kept as its role (PICK...), so a level change recolours it.
+  const PICK = 'pick', RIGHT = 'right', WRONG = 'wrong', MISSED = 'missed';
+  const THEME = {};
   function readTheme() {
     const css = getComputedStyle(document.documentElement);
     const hex = (name, dflt) => parseInt((css.getPropertyValue(name).trim() || dflt).slice(1), 16);
-    HIGHLIGHT = hex('--mark-pick', '#36c2ff'); RIGHT = hex('--mark-right', '#3fcf7f');
-    WRONG = hex('--mark-wrong', '#ff5555'); MISSED = hex('--mark-missed', '#ffb340');
-    BACKGROUND = hex('--page', '#14161a');
+    THEME[PICK] = hex('--mark-pick', '#36c2ff'); THEME[RIGHT] = hex('--mark-right', '#3fcf7f');
+    THEME[WRONG] = hex('--mark-wrong', '#ff5555'); THEME[MISSED] = hex('--mark-missed', '#ffb340');
+    THEME.page = hex('--page', '#14161a');
   }
   readTheme();
 
@@ -35,8 +38,16 @@
   stage.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(BACKGROUND);
-  window.addEventListener('emt-level', () => { readTheme(); scene.background.setHex(BACKGROUND); });
+  scene.background = new THREE.Color(THEME.page);
+  // A new level: its background, marks and impact patch, drawn at once
+  // (sceneState() doesn't see the background).
+  window.addEventListener('emt-level', () => {
+    readTheme();
+    scene.background.setHex(THEME.page);
+    impactMarker.children.forEach((m) => m.material.color.setHex(THEME[WRONG]));
+    for (const m of allMeshes) if (m.userData.mark) m.material.color.setHex(THEME[m.userData.mark]);
+    moved = true;
+  });
   scene.add(new THREE.HemisphereLight(0xffffff, 0x404050, 0.8));
   const sun = new THREE.DirectionalLight(0xffffff, 0.7);
   sun.position.set(1, 2, 3);
@@ -213,14 +224,18 @@
   };
   let selection = [], downAt = null;
 
+  // A selected part shows in the pick colour; deselected, it gets back its
+  // mark (a question's shown part) or its own colour.
+  const setColor = (m, role) => m.material.color.setHex(role ? THEME[role] : m.userData.baseColor);
   function setSelection(list) {
-    selection.forEach((m) => m.material.color.setHex(m.userData.baseColor));
+    selection.forEach((m) => setColor(m, m.userData.mark));
     selection = list;
-    selection.forEach((m) => m.material.color.setHex(HIGHLIGHT));
+    selection.forEach((m) => setColor(m, PICK));
     picked.textContent = selection.length ? selection.map(pickedName).join(', ')
       : quizOn ? t('quiz.title', { category: t('category.' + settings.category) }) : t('viewer.none');
     hideBtn.hidden = !selection.length;
-    submitBtn.disabled = !selection.length;
+    // A typed question's Submit follows its text field, not a selection.
+    if (!(quizOn && question?.type)) submitBtn.disabled = !selection.length;
   }
   function select(mesh) {
     setSelection(mesh ? [mesh] : []);
@@ -247,9 +262,10 @@
       if (mesh) hide([mesh]);
     } else if (e.button === 0) {
       const mesh = meshAt(e, (p) => p.kind === 'target');
-      // Once an answer is in, the marks stay put until Next; and a name
-      // question can't be picked at all, since picking shows the name.
-      if (quizOn && (answered || question.type === 'name')) return;
+      // Once an answer is in, the marks stay put until Next; and a typed
+      // (name or text) question can't be picked at all, since picking shows
+      // the part's name in the header.
+      if (quizOn && (answered || question.type)) return;
       if (quizOn && question.answers) toggle(mesh); else select(mesh);
     }
   });
@@ -265,7 +281,7 @@
   // A category drawn from all the others: Focused asks the questions the
   // player added with the focus button (js/focus.js).
   const allQuestions = () => CATEGORIES.flatMap((c) => c.questions);
-  const FOCUSED = { id: 'focused', named: false,
+  const FOCUSED = { id: 'focused',
     get questions() { return allQuestions().filter((q) => FOCUS.has(q.id)); } };
   const MIXES = [FOCUSED];
   const category = () => [...CATEGORIES, ...MIXES].find((c) => c.id === settings.category);
@@ -278,12 +294,14 @@
     history.push(entry);
     STATS.record(entry.question.id, entry.score);
   }
-  function mark(mesh, color) {
-    mesh.material.color.setHex(color);
+  // role: PICK, RIGHT, WRONG or MISSED.
+  function mark(mesh, role) {
+    mesh.userData.mark = role;
+    setColor(mesh, role);
     marked.push(mesh);
   }
   function clearMarks() {
-    marked.forEach((m) => m.material.color.setHex(m.userData.baseColor));
+    marked.forEach((m) => { m.userData.mark = null; setColor(m, null); });
     marked = [];
     xray(false);
     Object.values(overlays).forEach((o) => { o.visible = false; });
@@ -338,9 +356,9 @@
   const impactMarker = new THREE.Group();
   impactMarker.add(
     new THREE.Mesh(new THREE.CircleGeometry(0.055, 40), new THREE.MeshBasicMaterial(
-      { color: WRONG, transparent: true, opacity: 0.35, depthTest: false, side: THREE.DoubleSide })),
+      { color: THEME[WRONG], transparent: true, opacity: 0.35, depthTest: false, side: THREE.DoubleSide })),
     new THREE.Mesh(new THREE.RingGeometry(0.05, 0.058, 40), new THREE.MeshBasicMaterial(
-      { color: WRONG, depthTest: false, side: THREE.DoubleSide })));
+      { color: THEME[WRONG], depthTest: false, side: THREE.DoubleSide })));
   impactMarker.children.forEach((m) => { m.renderOrder = 12; });
   impactMarker.visible = false;
   overlays.impact = impactMarker;
@@ -412,41 +430,27 @@
     return a;
   }
 
-  // Two kinds of question, half and half: clues from i18n/questions.en.js
-  // ("find it": pick the part), and "name it" questions made here for every
-  // target part, where the part is highlighted and the player types its name.
-  // A category with `named: false` (Entrance Exam) asks only its own
-  // questions, which include typed `text` ones that need no part.
+  // The category's questions from i18n/questions.en.js whose parts the body
+  // on show has: click ones (pick the part), written `name` ones (the part
+  // is highlighted and the player types its name) and typed `text` ones.
+  // (Focused ids that match no question, like an old `name-<part>`, are
+  // left out.)
   const guessInput = q$('guess');
   function questionPool() {
-    const clues = shuffled(category().questions.filter((q) => (q.type === 'text'
+    return shuffled(category().questions.filter((q) => (q.type === 'text'
       ? !q.show || meshesOf(q.show).length
       : answerIds(q).every((id) => meshesOf(id).length))));
-    if (category() === FOCUSED) return shuffled([...clues, ...FOCUS.ids()
-      .filter((id) => id.startsWith('name-') && meshesOf(id.slice(5)).length)
-      .map((id) => nameQuestion(id.slice(5)))]);
-    if (category().named === false) return clues;
-    // Vessels are too thin to spot through the x-rayed body, so their
-    // questions show the cardiovascular system alone. Groups are named
-    // too, with all their parts highlighted.
-    const groups = Object.keys(GROUPS).filter((g) => meshesOf(g).length);
-    const targets = meshes.filter((m) => m.userData.part.kind === 'target').map((m) => m.userData.part.id);
-    const named = shuffled([...targets, ...groups].map(nameQuestion));
-    // Alternate the two kinds, so any length is half and half.
-    const mixed = [];
-    for (let i = 0; i < Math.min(clues.length, named.length); i++) mixed.push(clues[i], named[i]);
-    return mixed;
   }
-  const nameQuestion = (id) => ({ id: 'name-' + id, type: 'name', answer: id, topic: 'name',
-    ...(structureKind(id) === 'vessel' && { focus: 'cardiovascular' }) });
   function buildDeck() {
     const pool = questionPool();
     return shuffled(settings.count ? pool.slice(0, settings.count) : pool);
   }
 
-  // What to call the part in a "name it" prompt: bone, muscle or vessel by
+  // What to call a part in a "name it" prompt: bone, muscle or vessel by
   // system, else organ, with a few exceptions. A part of a group takes the
   // group's override (the heart's chambers and valves are organ parts).
+  // The questions bring their own prompts now; these are kept for a written
+  // name question without one, and make check asks for every part's key.
   const KIND_OVERRIDES = { costal_cartilage: 'cartilage', heart: 'organ',
     coronary_arteries: 'vessel', cardiac_veins: 'vessel' };
   // (Looked up in either body, so it works for parts the other body has.
@@ -481,7 +485,7 @@
     if (focus.length) hide(meshes.filter((m) => !focus.includes(m.userData.part.system)));
     const shown = naming ? question.answer : question.show;
     if (shown) {
-      meshesOf(shown).forEach((m) => mark(m, HIGHLIGHT));
+      meshesOf(shown).forEach((m) => mark(m, PICK));
       xray(true);
     }
     if (question.impact) showImpact(question.impact);
@@ -508,8 +512,6 @@
     q$('focus').setAttribute('aria-pressed', on);
   }
   q$('focus').addEventListener('click', () => { FOCUS.toggle(question.id); showFocus(); });
-  // Generated name questions have no prompt of their own; written ones
-  // (Entrance Exam) do.
   const questionText = (q) => q.prompt ?? namePrompt(q.answer);
 
   // A question has one `answer`, or several `answers` (all must be picked)
@@ -563,22 +565,15 @@
     showResult(question);
   }
 
-  // Explanation, source and buttons once an answer is in. `about` is the
-  // question whose explanation to show, or null for none. Explanations follow
-  // on from their clue, so a borrowed one (`withClue`) shows the clue first.
-  function showResult(about, withClue = false) {
-    q$('clue').textContent = withClue && about ? about.prompt : '';
-    q$('clue').hidden = !(withClue && about);
-    q$('explain').textContent = about?.explain ?? '';
-    q$('explain').hidden = !about?.explain;
-    q$('source').hidden = !about;
-    if (about) {
-      const src = SOURCES[about.source];
-      q$('source').textContent = t('quiz.source', { title: src.title });
-      // A printed source (the notecards' textbook) has no link.
-      const href = about.url ?? src.url;
-      if (href) q$('source').href = href; else q$('source').removeAttribute('href');
-    }
+  // Explanation, source and buttons once an answer is in.
+  function showResult(about) {
+    q$('explain').textContent = about.explain ?? '';
+    q$('explain').hidden = !about.explain;
+    const src = SOURCES[about.source];
+    q$('source').textContent = t('quiz.source', { title: src.title });
+    // A printed source (the notecards' textbook) has no link.
+    const href = about.url ?? src.url;
+    if (href) q$('source').href = href; else q$('source').removeAttribute('href');
     q$('result').hidden = false;
     q$('reveal').hidden = true;
     submitBtn.hidden = true;
@@ -588,8 +583,7 @@
     q$('next').focus();
   }
 
-  // Name questions: guess is the typed text, or null when they gave up. The
-  // explanation borrows a single-answer clue about the same part, if there is one.
+  // Name questions: guess is the typed text, or null when they gave up.
   function finishName(guess) {
     answered = true;
     const target = t('part.' + question.answer);
@@ -603,13 +597,7 @@
     verdict.textContent = right ? t('quiz.correct', { part: target })
       : guess !== null ? t('quiz.nameWrong', { guess: guess.trim(), part: target })
       : t('quiz.revealed', { part: target });
-    // A written name question explains itself. Otherwise single-answer clues
-    // only: a "Select the organs of…" prompt reads oddly here.
-    if (question.prompt) { showResult(question); return; }
-    // (Focused borrows from every category.)
-    const bank = MIXES.includes(category()) ? allQuestions() : category().questions;
-    const related = shuffled(bank.filter((q) => q.answer === question.answer))[0];
-    showResult(related ?? null, true);
+    showResult(question);
   }
 
   // Text questions (js/grade.js): guess is the typed text, or null when they
@@ -633,7 +621,7 @@
     q$('keys').replaceChildren(...(result ? question.keys.map((idea, i) => {
       const li = document.createElement('li');
       li.className = result.hit.includes(i) ? 'right' : 'wrong';
-      li.textContent = (result.hit.includes(i) ? '✓ ' : '✗ ') + idea[0];
+      li.textContent = t(result.hit.includes(i) ? 'quiz.keyFound' : 'quiz.keyMissing', { idea: idea[0] });
       return li;
     }) : []));
     q$('keys').hidden = !result;
@@ -817,6 +805,18 @@
   document.getElementById('controls-close').addEventListener('click', closeControls);
   controlsEl.addEventListener('click', (e) => { if (e.target === controlsEl) closeControls(); });
 
+  // While a dialog (start, done, controls) is open, everything behind it is
+  // inert, so Tab stays in the dialog - except the body toggle, which works
+  // over the start screen.
+  const behind = [document.querySelector('.bar'), panel, document.querySelector('footer'), quizEl,
+    newQuizBtn, renderer.domElement, bodyToggle];
+  function syncInert() {
+    const open = [startEl, doneEl, controlsEl].find((el) => !el.hidden);
+    for (const el of behind) el.inert = !!open && !(open === startEl && el === bodyToggle);
+  }
+  const dialogs = new MutationObserver(syncInert);
+  for (const el of [startEl, doneEl, controlsEl]) dialogs.observe(el, { attributes: true, attributeFilter: ['hidden'] });
+
   function finishQuiz() {
     const right = GRADE.total(history), total = history.length;
     const pct = total ? Math.round((100 * right) / total) : 0;
@@ -918,7 +918,7 @@
     const list = [].concat(ids ?? []).flatMap(meshesOf);
     const dir = new THREE.Vector3(0, 0, 1);
     if (list.length) {
-      list.forEach((m) => mark(m, HIGHLIGHT));
+      list.forEach((m) => mark(m, PICK));
       xray(true);
       const box = new THREE.Box3();
       list.forEach((m) => box.expandByObject(m));
@@ -938,7 +938,8 @@
     window.addEventListener('message', (e) => {
       if (e.source === parent && e.data && 'show' in e.data) showPart(e.data.show);
     });
-    parent.postMessage({ viewerReady: true }, '*');
+    // (A file:// page's origin, 'null' or 'file://', can't be a target.)
+    parent.postMessage({ viewerReady: true }, /^https?:$/.test(location.protocol) ? location.origin : '*');
   } else showStart();
 
   // For tools/check.py and tools/shot.py, which drive the page headless.

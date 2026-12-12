@@ -4,12 +4,14 @@ real page (headless Chrome).
     make check                # errors and warnings; exits 1 on any error
     make check ARGS=--gaps    # also list parts without aliases
 
-Errors: page errors on load; a question whose answer, `also`, `show` or
+Errors: page or console errors on any page; a question whose answer, `also`, `show` or
 `focus` names no part or system; a text question whose own answer fails
 its keys, or whose `tests` don't pass or fail as listed; or whose `source` or `topic` doesn't exist;
 duplicate question ids; a target part with no `part.<id>` name; an i18n key
 the page uses but en.js lacks; two parts sharing a typed name or alias (the
-typed answer would be ambiguous).
+typed answer would be ambiguous); for every scenery level (EMT_SCENE.levels):
+off-palette pixels (the street and the rain canvas), a lamp, tree or parked
+car in front of a `grand` building, a missing `level.<id>` name, and more.
 Warnings: i18n part/alias keys for parts that don't exist.
 """
 
@@ -130,10 +132,17 @@ CHECKS = r"""(OVERLAYS) => {
 def static_keys():
     """i18n keys named literally in the pages and their scripts."""
     html = "".join((ROOT / name).read_text() for name in ("index.html", "cards.html", "test.html"))
-    js = "".join((ROOT / "js" / name).read_text() for name in ("viewer.js", "cards.js", "test.js", "devart.js"))
+    js = "".join((ROOT / "js" / name).read_text() for name in ("viewer.js", "cards.js", "test.js", "devart.js", "reward.js"))
     keys = set(re.findall(r'data-t(?:-[a-z-]+)?="([^"]+)"', html))
     keys |= set(re.findall(r"\bt\('([^'{}+]+)'[,)]", js))
     return keys
+
+
+def watch(page, tag, problems):
+    """Page errors and console errors (a script or file that failed to
+    load, too) on `page` go into problems, labelled with tag."""
+    page.on("pageerror", lambda e: problems.append(f"{tag}: page error: {e}"))
+    page.on("console", lambda m: m.type == "error" and problems.append(f"{tag}: console: {m.text}"))
 
 
 def choose(page, name, value):
@@ -245,7 +254,7 @@ def play_cards(browser):
     page = context.new_page()
     fetched = []
     page.on("request", lambda r: fetched.append(r.url))
-    page.on("pageerror", lambda e: problems.append(f"cards: page error: {e}"))
+    watch(page, "cards", problems)
     page.goto(INDEX_HTML.as_uri())
     page.wait_for_url("**/cards.html")
     page.wait_for_function("window.CARDS_DEBUG")
@@ -283,6 +292,8 @@ def play_cards(browser):
         page.click("#quiz-next")
     if "1.5 of 10" not in page.inner_text("#done-score"):
         problems.append(f"cards: done screen says {page.inner_text('#done-score')!r}")
+    if "Quiz finished" not in page.inner_text("#done-reward") or not page.is_visible("#done-reward .xp-track"):
+        problems.append("cards: the done screen has no rewards panel and XP bar")
     # Coursework: only its own questions; Focused is off with nothing focused.
     page.click("#done-again")
     if not page.is_disabled('input[name=which][value="focused"]'):
@@ -384,7 +395,7 @@ def play_desktop_cards(browser):
     embedded viewer, and closes the body again on the next plain question."""
     problems = []
     page = browser.new_page(viewport={"width": 1200, "height": 800})
-    page.on("pageerror", lambda e: problems.append(f"desktop cards: page error: {e}"))
+    watch(page, "desktop cards", problems)
     page.goto((ROOT / "cards.html").as_uri())
     page.wait_for_function("window.CARDS_DEBUG")
     if not page.evaluate("CARDS_DEBUG.pool.some((q) => q.show)"):
@@ -408,7 +419,8 @@ def play_desktop_cards(browser):
         frame = next(f for f in page.frames if "embed" in f.url)
         page.wait_for_timeout(300)
         marked = frame.evaluate("""(show) => ANATOMY_DEBUG.meshesOf(show)
-          .every((m) => m.material.color.getHex() === 0x36c2ff)""", show)
+          .every((m) => m.material.color.getHex() === parseInt(getComputedStyle(document.documentElement)
+            .getPropertyValue('--mark-pick').trim().slice(1), 16))""", show)
         if not marked:
             problems.append(f"desktop cards: the embedded body didn't highlight {show}")
         if frame.is_visible("#start"):
@@ -430,8 +442,104 @@ PALETTE_CHECK = """() => {
   const d = g.getImageData(0, 0, c.width, c.height).data, bad = new Set();
   const hex = (i) => '#' + [d[i], d[i + 1], d[i + 2]].map((v) => v.toString(16).padStart(2, '0')).join('');
   for (let i = 0; i < d.length; i += 4 * 7) if (!ok.has(hex(i))) bad.add(hex(i));
+  // the rain (or snow, or dust) canvas over it, while it shows: every drop pixel
+  const r = document.getElementById('scene-rain');
+  if (r && r.style.display !== 'none') {
+    const e = r.getContext('2d').getImageData(0, 0, r.width, r.height).data;
+    for (let i = 0; i < e.length; i += 4) if (e[i + 3]) {
+      const h = '#' + [e[i], e[i + 1], e[i + 2]].map((v) => v.toString(16).padStart(2, '0')).join('');
+      if (e[i + 3] !== 255 || !ok.has(h)) bad.add('rain ' + h + (e[i + 3] !== 255 ? '/' + e[i + 3] : ''));
+    }
+  }
   return [...bad].slice(0, 8);
 }"""
+
+
+PROGRESS_CHECK = """() => {
+  const P = EMT_PROGRESS, bad = [];
+  const at = (d) => new Date(2026, 11, d, 12);
+  P.set(null);
+  const a = P.award(1, at(1));
+  if ([a.game, a.daily, a.streakBonus, a.streak, a.total] + '' !== '10,30,0,1,40') bad.push('first game of a day: ' + JSON.stringify(a));
+  P.set({ xp: 90 });
+  const b = P.award(0.5, at(1));
+  if ([b.game, b.daily, b.total, b.after.level, b.unlocked] + '' !== '10,0,10,2,alpine') bad.push('second game, to level 2: ' + JSON.stringify(b));
+  const c = P.award(0, at(2));
+  if ([c.daily, c.streak, c.streakBonus, c.total] + '' !== '30,2,6,46') bad.push('next day, a streak of 2: ' + JSON.stringify(c));
+  const d = P.award(0, at(4));
+  if ([d.streak, d.streakBonus] + '' !== '1,0') bad.push('a missed day resets the streak: ' + JSON.stringify(d));
+  if (P.status(at(6)).streak !== 0) bad.push('the streak still shows after a missed day');
+  P.set({ streak: 9, last: '2026-12-09' });
+  if (P.award(0, at(10)).multiplier !== 2) bad.push('the streak multiplier is not capped at 2');
+  P.set(null); P.grant(100);
+  if (!P.unlocked('alpine') || P.unlocked('soviet') || P.allowed('murica') !== 'seattle') bad.push('unlocks by level');
+  P.setLevel(4);
+  if (P.status().level !== 4 || !P.unlocked('medieval') || P.unlocked('murica')) bad.push('setLevel(4)');
+  P.almost();
+  if (P.status().level !== 4 || P.status().to - P.status().xp !== 1) bad.push('almost() is 1 XP short of the next level');
+  EMT_SCENE.setLevel('medieval'); P.reset();
+  if (P.status().level !== 1 || P.status().xp !== 0 || EMT_SCENE.level !== 'seattle') bad.push('reset() leaves level 1 on Seattle');
+  P.set(null);
+  return bad;
+}"""
+
+
+def play_progress(browser):
+    """js/progress.js: payouts, the daily bonus and streak, levels and
+    unlocks; a locked stored theme falls back to Seattle; the Scenery
+    screen shows a tile per theme, locked ones disabled, and a picked tile
+    changes the level."""
+    problems = []
+    page = browser.new_page(viewport={"width": 1200, "height": 800})
+    watch(page, "progress", problems)
+    page.goto((ROOT / "cards.html").as_uri())
+    page.wait_for_function("window.EMT_SCENE")
+    problems += [f"progress: {b}" for b in page.evaluate(PROGRESS_CHECK)]
+    page.evaluate("EMT_PROGRESS.set(null); localStorage.setItem('emtguesser.level', 'murica')")
+    page.reload()
+    page.wait_for_function("window.EMT_SCENE")
+    if page.evaluate("EMT_SCENE.level + '|' + document.documentElement.dataset.level") != "seattle|seattle":
+        problems.append("progress: a locked stored theme doesn't fall back to Seattle")
+    page.click("#themes-open")
+    tiles = page.evaluate("[...document.querySelectorAll('.theme-tile')].map((b) => b.dataset.level + (b.disabled ? '-' : '+'))")
+    names = page.evaluate("[...document.querySelectorAll('.theme-name')].map((n) => n.textContent)")
+    if names != ["Seattle", "???", "???", "???", "???"] or page.locator(".theme-tile.locked img").count():
+        problems.append(f"progress: locked tiles should be ??? with a padlock, not {names}")
+    if tiles != ["seattle+", "alpine-", "soviet-", "medieval-", "murica-"]:
+        problems.append(f"progress: Scenery tiles at level 1 are {tiles} (vaporwave is hidden till unlocked)")
+    page.evaluate("EMT_PROGRESS.grant(1000); CARDS_DEBUG.renderThemes()")
+    if not page.evaluate("!!document.querySelector('.theme-tile[data-level=vaporwave]:not(:disabled)')"):
+        problems.append("progress: vaporwave has no tile once unlocked")
+    page.click(".theme-tile[data-level=soviet]")
+    if page.evaluate("EMT_SCENE.level + '|' + document.getElementById('start-form').hidden") != "soviet|false":
+        problems.append("progress: picking an unlocked tile doesn't change the level and go back to the start screen")
+    page.click("#themes-open")
+    page.click(".theme-tile[data-level=soviet]")
+    if page.evaluate("document.getElementById('start-form').hidden"):
+        problems.append("progress: picking the theme in use doesn't go back to the start screen")
+    # A game that levels up: the level-up popup with its unlock; Continue closes it.
+    page.evaluate("EMT_PROGRESS.set(null); EMT_PROGRESS.set({ xp: 95 }); document.body.append(REWARD.panel(EMT_PROGRESS.award(1), () => {}))")
+    try:
+        page.wait_for_selector(".levelup-card", timeout=8000)
+        text = page.inner_text(".levelup-card")
+        if "Level up" not in text or "Alpine" not in text:
+            problems.append(f"progress: the level-up popup says {text!r}")
+        page.click(".levelup-continue")
+        if page.locator(".levelup").count():
+            problems.append("progress: Continue doesn't close the level-up popup")
+    except Exception:
+        problems.append("progress: no level-up popup after a game that levels up")
+    # The dev art page edits unlocked themes only; vaporwave has no tab till unlocked.
+    page.evaluate("EMT_PROGRESS.set(null); EMT_SCENE.setLevel('seattle'); DEVART_DEBUG.open()")
+    tabs = page.evaluate("[...document.querySelectorAll('#dev-levels button')].map((b) => b.dataset.level + (b.disabled ? '-' : '+'))")
+    if tabs != ["alpine-", "soviet-", "medieval-", "murica-", "seattle+"]:
+        problems.append(f"progress: dev art tabs at level 1 are {tabs}")
+    page.evaluate("EMT_SCENE.setLevel('alpine'); DEVART_DEBUG.edit('alpine-scene-lamp')")
+    if page.is_visible("#pe-canvas") or page.locator("#dev-list li").count():
+        problems.append("progress: a locked theme's art can be edited")
+    page.evaluate("EMT_PROGRESS.set(null); localStorage.removeItem('emtguesser.level')")
+    page.close()
+    return problems
 
 
 def play_demo(browser):
@@ -440,7 +548,7 @@ def play_demo(browser):
     and restart the tour, and Esc brings the start screen back."""
     problems = []
     page = browser.new_page(viewport={"width": 1200, "height": 800})
-    page.on("pageerror", lambda e: problems.append(f"demo: page error: {e}"))
+    watch(page, "demo", problems)
     page.goto((ROOT / "cards.html").as_uri())
     page.wait_for_function("window.EMT_SCENE")
     page.evaluate("EMT_SCENE.setLevel('vaporwave')")
@@ -451,7 +559,7 @@ def play_demo(browser):
     if page.evaluate("[EMT_SCENE.demoing, EMT_SCENE.mode, EMT_SCENE.stop] + ''") != "true,trip,house":
         problems.append("demo: doesn't set off for a house")
     page.keyboard.press("ArrowRight")
-    if page.evaluate("[EMT_SCENE.level, EMT_SCENE.demoing, EMT_SCENE.stop, document.getElementById('level').value] + ''") != "alpine,true,house,alpine":
+    if page.evaluate("[EMT_SCENE.level, EMT_SCENE.demoing, EMT_SCENE.stop] + ''") != "alpine,true,house":
         problems.append("demo: the arrow key doesn't change scenery and restart the tour")
     page.keyboard.press("Escape")
     if page.evaluate("[EMT_SCENE.demoing, EMT_SCENE.mode, document.getElementById('start-form').offsetParent !== null] + ''") != "false,cruise,true":
@@ -471,14 +579,16 @@ def play_scene(browser, level="vaporwave"):
     problems = []
     page = browser.new_page(viewport={"width": 1200, "height": 800})
     tag = "scene" if level == "vaporwave" else f"scene ({level})"
-    page.on("pageerror", lambda e: problems.append(f"{tag}: page error: {e}"))
+    watch(page, tag, problems)
     page.goto((ROOT / "cards.html").as_uri())
     page.wait_for_function("window.EMT_SCENE && window.DEVART_DEBUG")
-    page.evaluate("localStorage.removeItem(DEVART_DEBUG.KEY)")
+    page.evaluate("localStorage.removeItem(DEVART_DEBUG.KEY); EMT_PROGRESS.grant(1e6)")   # every theme open (js/progress.js)
     if page.evaluate(f"EMT_SCENE.setLevel('{level}'), EMT_SCENE.level") != level:
         problems.append(f"{tag}: setLevel didn't change the level")
-    if page.evaluate("document.documentElement.dataset.level + '|' + document.getElementById('level').value") != f"{level}|{level}":
-        problems.append(f"{tag}: the page's data-level or the Scenery picker doesn't follow the level")
+    if page.evaluate("document.documentElement.dataset.level") != level:
+        problems.append(f"{tag}: the page's data-level doesn't follow the level")
+    if page.evaluate(f"CARDS_DEBUG.renderThemes(), document.querySelector('.theme-tile[data-level={level}]').getAttribute('aria-pressed')") != "true":
+        problems.append(f"{tag}: the Scenery screen's {level} tile isn't marked in use")
     bad = page.evaluate(PALETTE_CHECK)
     if bad:
         problems.append(f"{tag}: colours outside tools/palette.py: {bad}")
@@ -584,6 +694,30 @@ def play_scene(browser, level="vaporwave"):
     }""")
     if stacked:
         problems.append(f"{tag}: street things standing in a lamp or tree: {stacked[:4]}")
+    # Nothing (a lamp, a street tree, a parked car) stands in front of a
+    # `grand` building (settle() in js/scene.js), over a long street.
+    grand = page.evaluate("""() => {
+      EMT_SCENE.dealTo(EMT_SCENE.pos + 200000);
+      const st = EMT_SCENE.street, sp = EMT_SCENE.data.sprites, tree = EMT_SCENE.data.look.tree, bad = [];
+      const spans = st.buildings.filter((b) => sp[b.name].grand).map((b) => [b, b.x, b.x + sp[b.name].w]);
+      st.props.filter((p) => p.name === 'lamp' || p.name === tree).concat(st.cars).forEach((p) => {
+        const g = spans.find(([, a, b]) => p.x < b && p.x + sp[p.name].w > a);
+        if (g) bad.push(p.name + ' at ' + p.x + ' before ' + g[0].name);
+      });
+      return bad;
+    }""")
+    if grand:
+        problems.append(f"{tag}: in front of a grand building: {grand[:4]} ({len(grand)} in all)")
+    # A range's own far buildings (`landmarks.names`) are far sprites of this level.
+    unknown = page.evaluate("""() => {
+      const sp = EMT_SCENE.data.sprites, bad = [];
+      (EMT_SCENE.data.look.ranges || []).forEach((rg, i) => ((rg.landmarks || {}).names || []).forEach((n) => {
+        if (!sp[n] || sp[n].role !== 'far') bad.push('range ' + i + ': ' + n);
+      }));
+      return bad;
+    }""")
+    if unknown:
+        problems.append(f"{tag}: landmarks.names that are no far sprite: {unknown}")
     # (polled: right after load, software GL in headless Chrome can manage
     # only a frame or two a second while the body viewer starts up)
     start = page.evaluate("EMT_SCENE.pos")
@@ -680,15 +814,15 @@ def play_scene(browser, level="vaporwave"):
     if rows != want:
         problems.append(f"{tag}: dev art page lists {rows} sprites, not {want}")
     # Edit the lamp (every level has one): a pixel in the top-left, used on the page.
-    hydrant = ("" if level == "vaporwave" else level + "-") + "scene-lamp"
-    page.locator("#dev-list li", has_text=hydrant).click()
+    lamp = ("" if level == "vaporwave" else level + "-") + "scene-lamp"
+    page.locator("#dev-list li", has_text=lamp).click()
     if not page.is_visible("#pe-canvas"):
         problems.append(f"{tag}: the pixel editor didn't open")
     page.evaluate("DEVART_DEBUG.ed.art.px[0] = 0")
     page.click("#pe-save")
     page.reload()
     page.wait_for_function("window.DEVART_DEBUG")
-    if not page.evaluate(f"!!DEVART_DEBUG.overrides['{hydrant}'] && DEVART_DEBUG.overrides['{hydrant}'].px[0] === 0"):
+    if not page.evaluate(f"!!DEVART_DEBUG.overrides['{lamp}'] && DEVART_DEBUG.overrides['{lamp}'].px[0] === 0"):
         problems.append(f"{tag}: an edit wasn't kept for the next visit")
     # The buttons and logo are this level's, in its palette, and the page's
     # colours its theme's.
@@ -722,7 +856,7 @@ def play_scene(browser, level="vaporwave"):
     stray = [i for i in ids if not mine(i)]
     if stray or len(ids) != page.evaluate("Object.keys(DEVART_DEBUG.original).length"):
         problems.append(f"{tag}: after switching to {other} the dev page lists {stray[:4] or len(ids)}")
-    page.evaluate("localStorage.removeItem(DEVART_DEBUG.KEY); localStorage.removeItem('emtguesser.level')")
+    page.evaluate("localStorage.removeItem(DEVART_DEBUG.KEY); localStorage.removeItem('emtguesser.level'); EMT_PROGRESS.set(null)")
     page.close()
     return problems
 
@@ -734,7 +868,7 @@ def play_tests(browser):
     problems = []
     context = browser.new_context(**PHONE)
     page = context.new_page()
-    page.on("pageerror", lambda e: problems.append(f"tests: page error: {e}"))
+    watch(page, "tests", problems)
     page.goto((ROOT / "test.html").as_uri())
     page.wait_for_function("window.TEST_DEBUG")
     problems += page.evaluate(TEST_CHECKS)
@@ -763,6 +897,16 @@ def play_tests(browser):
     return problems
 
 
+def scene_levels(browser):
+    """Every scenery level (EMT_SCENE.levels), as cards.html has them."""
+    page = browser.new_page(viewport={"width": 800, "height": 600})
+    page.goto((ROOT / "cards.html").as_uri())
+    page.wait_for_function("window.EMT_SCENE")
+    levels = page.evaluate("EMT_SCENE.levels")
+    page.close()
+    return levels
+
+
 def main(gaps):
     # Small, since headless Chrome renders every frame in software.
     with app(800, 600) as page:
@@ -770,9 +914,17 @@ def main(gaps):
         result = page.evaluate(CHECKS, OVERLAYS)
         en = page.evaluate("Object.keys(I18N)")
         browser = page.context.browser
-        problems = play(page) + play_cards(browser) + play_desktop_cards(browser) + play_scene(browser) + play_scene(browser, 'alpine') + play_scene(browser, 'soviet') + play_scene(browser, 'medieval') + play_scene(browser, 'murica') + play_scene(browser, 'seattle') + play_demo(browser) + play_tests(browser)
+        levels = scene_levels(browser)
+        problems = play(page) + play_cards(browser) + play_desktop_cards(browser)
+        for level in levels:
+            problems += play_scene(browser, level)
+        problems += play_progress(browser) + play_demo(browser) + play_tests(browser)
+        # Every level has its name for the Scenery picker.
+        problems += [f"no level.{lv} in en.js (the Scenery picker's name)" for lv in levels if f"level.{lv}" not in en]
+        problems += [f"no img/scenery/{lv}.png (the Scenery screen's tile): make thumbs" for lv in levels
+                     if not (ROOT / "img" / "scenery" / f"{lv}.png").exists()]
         errors = page.errors + result["errors"] + problems
-    errors += [f"no {key} in en.js (used in index.html or viewer.js)"
+    errors += [f"no {key} in en.js (used in index/cards/test.html or viewer/cards/test/devart.js)"
                for key in sorted(static_keys() - set(en))]
     for label, rows in (("ERROR", errors), ("warning", result["warnings"])):
         for row in rows:

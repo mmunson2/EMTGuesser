@@ -219,6 +219,8 @@ def build_parts(root, hra_dir, za_dir=None, female_skin=True):
     built = []
     for pid, (kind, system, budget, elements) in claim_elements(concepts, files, names).items():
         if not elements:
+            if kind == "target":   # a quiz answer with no mesh: fix its selectors
+                sys.exit(f"ERROR: target {pid}: no elements (its selectors match nothing unclaimed)")
             print(f"WARNING: {pid}: no elements", file=sys.stderr)
             continue
         v, f = build_mesh(elements, files, budget)

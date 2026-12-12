@@ -7,10 +7,12 @@
   'use strict';
   var KEY = 'emtguesser.level';
   function stored() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
-  document.documentElement.dataset.level = stored() || 'vaporwave';
+  // A theme not unlocked yet (js/progress.js) falls back to the default.
+  function allowed(id) { return window.EMT_PROGRESS ? EMT_PROGRESS.allowed(id) : id || 'seattle'; }
+  document.documentElement.dataset.level = allowed(stored());
   window.addEventListener('storage', function (e) {
     if (e.key !== KEY || window.EMT_SCENE) return;   // the street's own setLevel handles its page
-    document.documentElement.dataset.level = e.newValue || 'vaporwave';
+    document.documentElement.dataset.level = allowed(e.newValue);
     window.dispatchEvent(new CustomEvent('emt-level', { detail: e.newValue }));
   });
 })();

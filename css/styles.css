@@ -1,11 +1,12 @@
 /* ------------------------------------------------------------ the theme
    Every colour and font on every page is one of these tokens. Each scenery
    level (tools/scenery.py; <html data-level>, set by js/level.js and
-   js/scene.js) sets its own; :root is the vaporwave level's. A new level
-   copies the Alpine block and changes each value. */
+   js/scene.js) sets its own, every token of :root's (:root is the vaporwave
+   level's). A new level copies :root's token list and changes each value. */
 :root {
   --font: system-ui, sans-serif;                 /* body text */
   --font-head: system-ui, sans-serif;            /* headings and card prompts */
+  --font-prompt: var(--font-head);                 /* card prompts and scores (long text: keep it readable) */
   --head-case: none; --head-spacing: normal;     /* titles (h2, h3): case and letter spacing */
   --prompt-size: 1.05rem;
   --page: #14161a; --panel: #1b1e23; --quiz-bg: rgba(24, 27, 32, .94);
@@ -28,11 +29,17 @@
   --deck-bg: rgba(26, 11, 46, .93); --deck-line: #ff4fd8; --deck-radius: 10px;
   --deck-shadow: 0 0 0 2px #1a0b2e, 0 0 24px rgba(255, 79, 216, .35);
   --level-label: #b9aecf; --select-bg: #2d1b4e;
+  /* Shadows, and the pixel editor's checkerboard (clear pixels), grid and
+     hover cursor (js/devart.js reads them). */
+  --quiz-shadow: 0 6px 24px rgba(0, 0, 0, .4); --card-shadow: 0 12px 40px rgba(0, 0, 0, .5);
+  --swatch-edge: rgba(0, 0, 0, .25); --checker-a: #c9cfd8; --checker-b: #e6e9ee;
+  --pe-grid: rgba(0, 0, 0, .18); --pe-grid-strong: rgba(0, 0, 0, .35); --pe-hover: rgba(255, 255, 255, .9);
 }
 /* Alpine: loden-green cards edged in snow, a red-white-red rule under the
    header, serif headings and prompts, signal-red primary buttons. */
 :root[data-level="alpine"] {
   --font-head: Georgia, "Iowan Old Style", "Palatino Linotype", serif;
+  --font-prompt: var(--font-head);
   --prompt-size: 1.15rem;
   --page: #16241b; --panel: #1f2e24; --quiz-bg: rgba(24, 44, 32, .94);
   --scrim: rgba(13, 30, 60, .5); --sheet-scrim: rgba(13, 30, 60, .55);
@@ -52,13 +59,22 @@
   --deck-bg: rgba(24, 44, 32, .94); --deck-line: #e8eef5; --deck-radius: 6px;
   --deck-shadow: 0 0 0 2px #1c1a24, 0 8px 24px rgba(13, 30, 60, .45);
   --level-label: #9cc8f0; --select-bg: #1f3a2a;
+  --font: system-ui, sans-serif;
+  --head-case: none; --head-spacing: normal;
+  --bar-text: var(--text);
+  /* Shadows, and the pixel editor's checkerboard (clear pixels), grid and
+     hover cursor (js/devart.js reads them). */
+  --quiz-shadow: 0 6px 24px rgba(0, 0, 0, .4); --card-shadow: 0 12px 40px rgba(0, 0, 0, .5);
+  --swatch-edge: rgba(0, 0, 0, .25); --checker-a: #c9cfd8; --checker-b: #e6e9ee;
+  --pe-grid: rgba(0, 0, 0, .18); --pe-grid-strong: rgba(0, 0, 0, .35); --pe-hover: rgba(255, 255, 255, .9);
 }
 /* Soviet: raw concrete cards with square corners and a hard shadow, a red
    rule and a gold one under the header, condensed poster-type headings in
    capitals, banner-red buttons, newsprint fields. */
 :root[data-level="soviet"] {
-  --font: "Arial Narrow", "Roboto Condensed", "Helvetica Neue", system-ui, sans-serif;
-  --font-head: Impact, Haettenschweiler, "Arial Narrow Bold", "Franklin Gothic Bold", sans-serif;
+  --font: "Helvetica Neue", Arial, system-ui, sans-serif;
+  --font-head: Impact, Haettenschweiler, "Arial Narrow Bold", "Franklin Gothic Bold", sans-serif;   /* short titles only */
+  --font-prompt: "Helvetica Neue", Arial, system-ui, sans-serif;
   --head-case: uppercase; --head-spacing: .04em;
   --prompt-size: 1.12rem;
   --page: #2a3442; --panel: #3e3c38; --quiz-bg: rgba(62, 60, 56, .95);
@@ -79,13 +95,20 @@
   --deck-bg: rgba(62, 60, 56, .95); --deck-line: #8f8a7e; --deck-radius: 0;
   --deck-shadow: 6px 6px 0 #1b1a1d, inset 0 4px 0 #c3261f;
   --level-label: #e6b62e; --select-bg: #3e3c38;
+  --bar-text: var(--text);
+  /* Shadows, and the pixel editor's checkerboard (clear pixels), grid and
+     hover cursor (js/devart.js reads them). */
+  --quiz-shadow: 0 6px 24px rgba(0, 0, 0, .4); --card-shadow: 0 12px 40px rgba(0, 0, 0, .5);
+  --swatch-edge: rgba(0, 0, 0, .25); --checker-a: #c9cfd8; --checker-b: #e6e9ee;
+  --pe-grid: rgba(0, 0, 0, .18); --pe-grid-strong: rgba(0, 0, 0, .35); --pe-hover: rgba(255, 255, 255, .9);
 }
 /* Medieval: parchment cards in dark ink, edged in oak, a gold rule and a
    red one under a dark oak header, a book face with a calligraphic one
    for headings, rubric-red buttons. */
 :root[data-level="medieval"] {
   --font: "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
-  --font-head: Luminari, "Uncial Antiqua", "Blackadder ITC", Palatino, Georgia, serif;
+  --font-head: Luminari, "Uncial Antiqua", "Blackadder ITC", Palatino, Georgia, serif;   /* short titles only */
+  --font-prompt: "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
   --prompt-size: 1.15rem;
   --page: #d8c69a; --panel: #ecdcb0; --quiz-bg: rgba(236, 220, 176, .96);
   --scrim: rgba(30, 26, 22, .5); --sheet-scrim: rgba(30, 26, 22, .55);
@@ -104,13 +127,20 @@
   --bar-bg: rgba(62, 39, 22, .94); --bar-rule: #f0c840; --bar-shadow: 0 2px 0 #b8282a; --bar-text: #ecdcb0;
   --deck-bg: rgba(236, 220, 176, .96); --deck-line: #6a4424; --deck-radius: 4px;
   --deck-shadow: 0 0 0 2px #3e2716, 0 6px 18px rgba(30, 20, 10, .45);
-  --level-label: #f0c840; --select-bg: #ecdcb0;
+  --level-label: #3e2716; --select-bg: #ecdcb0;
+  --head-case: none; --head-spacing: normal;
+  /* Shadows, and the pixel editor's checkerboard (clear pixels), grid and
+     hover cursor (js/devart.js reads them). */
+  --quiz-shadow: 0 6px 24px rgba(0, 0, 0, .4); --card-shadow: 0 12px 40px rgba(0, 0, 0, .5);
+  --swatch-edge: rgba(0, 0, 0, .25); --checker-a: #c9cfd8; --checker-b: #e6e9ee;
+  --pe-grid: rgba(0, 0, 0, .18); --pe-grid-strong: rgba(0, 0, 0, .35); --pe-hover: rgba(255, 255, 255, .9);
 }
 /* Murica: navy cards edged in white and red like bunting, poster capitals,
    red buttons, a red-white-red stripe under the header. */
 :root[data-level="murica"] {
   --font: "Helvetica Neue", Arial, system-ui, sans-serif;
   --font-head: Impact, "Arial Black", "Franklin Gothic Bold", sans-serif;
+  --font-prompt: var(--font-head);
   --head-case: uppercase; --head-spacing: .03em;
   --prompt-size: 1.12rem;
   --page: #22224a; --panel: #22224a; --quiz-bg: rgba(34, 34, 74, .95);
@@ -131,6 +161,11 @@
   --deck-bg: rgba(34, 34, 74, .95); --deck-line: #ffffff; --deck-radius: 6px;
   --deck-shadow: 0 0 0 3px #b22234, 0 0 0 6px #ffffff, 0 10px 24px rgba(0, 0, 0, .45);
   --level-label: #ffffff; --select-bg: #3c3b6e;
+  /* Shadows, and the pixel editor's checkerboard (clear pixels), grid and
+     hover cursor (js/devart.js reads them). */
+  --quiz-shadow: 0 6px 24px rgba(0, 0, 0, .4); --card-shadow: 0 12px 40px rgba(0, 0, 0, .5);
+  --swatch-edge: rgba(0, 0, 0, .25); --checker-a: #c9cfd8; --checker-b: #e6e9ee;
+  --pe-grid: rgba(0, 0, 0, .18); --pe-grid-strong: rgba(0, 0, 0, .35); --pe-hover: rgba(255, 255, 255, .9);
 }
 
 /* Seattle: fir-green cards edged in Sound blue, an orange-and-blue rule
@@ -138,6 +173,7 @@
 :root[data-level="seattle"] {
   --font: "Avenir Next", Avenir, "Segoe UI", system-ui, sans-serif;
   --font-head: "Avenir Next", Avenir, "Segoe UI", system-ui, sans-serif;
+  --font-prompt: var(--font-head);
   --head-spacing: .02em;
   --prompt-size: 1.12rem;
   --page: #183a2a; --panel: #1f3328; --quiz-bg: rgba(24, 58, 42, .94);
@@ -158,12 +194,19 @@
   --deck-bg: rgba(24, 58, 42, .94); --deck-line: #79aee0; --deck-radius: 8px;
   --deck-shadow: 0 0 0 2px #1a1c22, 0 8px 24px rgba(22, 74, 98, .45);
   --level-label: #b5d6f0; --select-bg: #24573a;
+  --head-case: none;
+  /* Shadows, and the pixel editor's checkerboard (clear pixels), grid and
+     hover cursor (js/devart.js reads them). */
+  --quiz-shadow: 0 6px 24px rgba(0, 0, 0, .4); --card-shadow: 0 12px 40px rgba(0, 0, 0, .5);
+  --swatch-edge: rgba(0, 0, 0, .25); --checker-a: #c9cfd8; --checker-b: #e6e9ee;
+  --pe-grid: rgba(0, 0, 0, .18); --pe-grid-strong: rgba(0, 0, 0, .35); --pe-hover: rgba(255, 255, 255, .9);
 }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--page); color: var(--text);
   font: 14px/1.4 var(--font); }
-h1, h2, h3, h4, .quiz-prompt, .browse-prompt, .done-score, .test-prompt { font-family: var(--font-head); }
+h1, h2, h3, h4 { font-family: var(--font-head); }
+.quiz-prompt, .browse-prompt, .done-score, .test-prompt { font-family: var(--font-prompt); }
 h2, h3 { text-transform: var(--head-case); letter-spacing: var(--head-spacing); }
 .app { display: flex; flex-direction: column; height: 100%; }
 .bar { display: flex; align-items: baseline; gap: 1rem; padding: .6rem 1rem;
@@ -191,11 +234,10 @@ footer { padding: .3rem 1rem; font-size: 11px; color: var(--text-faint);
 
 .quiz { position: absolute; left: 1rem; bottom: 1rem; width: min(420px, calc(100% - 2rem));
   background: var(--quiz-bg); border: 1px solid var(--line); border-radius: 8px;
-  padding: .8rem 1rem; box-shadow: 0 6px 24px rgba(0, 0, 0, .4); }
-.quiz-head { display: flex; justify-content: space-between; font-size: 12px;
+  padding: .8rem 1rem; box-shadow: var(--quiz-shadow); }
+.quiz-head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; font-size: 12px;
   color: var(--text-dim); text-transform: uppercase; letter-spacing: .05em; }
 .quiz-prompt { font-size: var(--prompt-size); margin: .4rem 0 .6rem; }
-.quiz-head { align-items: center; gap: .5rem; }
 .quiz-progress { margin-left: auto; }
 .quiz-guess input { width: 100%; font: inherit; color: var(--field-text); background: var(--field);
   border: 1px solid var(--field-line); border-radius: 4px; padding: .4rem .6rem; margin-bottom: .2rem; }
@@ -205,7 +247,6 @@ footer { padding: .3rem 1rem; font-size: 11px; color: var(--text-faint);
 .quiz-verdict.right { color: var(--right); }
 .quiz-verdict.wrong { color: var(--wrong); }
 .quiz-verdict.partial { color: var(--partial); }
-.quiz-clue { margin: 0 0 .3rem; color: var(--text-mid); font-style: italic; }
 .quiz-keys { display: flex; flex-wrap: wrap; gap: .3rem; list-style: none; margin: 0 0 .4rem; padding: 0; }
 .quiz-keys[hidden] { display: none; }
 .quiz-keys li { font-size: 12px; padding: .05rem .45rem; border-radius: 3px; border: 1px solid; }
@@ -214,6 +255,22 @@ footer { padding: .3rem 1rem; font-size: 11px; color: var(--text-faint);
 .quiz-answer { margin: 0 0 .3rem; color: var(--text); }
 .quiz-explain { margin: 0 0 .3rem; color: var(--text-mid); }
 .quiz-source { font-size: 12px; color: var(--link); }
+.quiz-hearts { display: flex; justify-content: flex-end; gap: 4px; margin-bottom: 2px; }
+.quiz-hearts canvas { width: 51px; height: 42px; image-rendering: pixelated; image-rendering: crisp-edges; }
+.quiz-hearts .lost { opacity: .15; filter: grayscale(1); }
+.quiz-hearts .breaking { animation: heart-break .5s ease-out forwards; }
+@keyframes heart-break {
+  0% { transform: scale(1); opacity: 1; filter: none; }
+  20% { transform: scale(1.3) rotate(-8deg); opacity: 1; filter: none; }
+  50% { transform: scale(1.1) rotate(4deg); opacity: .6; filter: grayscale(.5); }
+  100% { transform: scale(1); opacity: .15; filter: grayscale(1); }
+}
+.quiz-hearts .pulse { animation: heart-pulse .4s ease-out; }
+@keyframes heart-pulse {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.25); }
+  100% { transform: scale(1); }
+}
 .quiz-actions { display: flex; justify-content: flex-end; gap: .4rem; margin-top: .6rem; }
 .quiz-actions button { font: inherit; color: inherit; background: var(--control); border: 1px solid var(--control-line);
   border-radius: 4px; padding: .25rem .8rem; cursor: pointer; }
@@ -239,7 +296,7 @@ body:has(#done:not([hidden])) .body-toggle { z-index: 9; }
   background: var(--scrim); backdrop-filter: blur(2px); }
 .modal[hidden] { display: none; }
 .modal-card { max-height: calc(100vh - 2rem); overflow-y: auto; width: min(480px, calc(100% - 2rem)); background: var(--panel); border: 1px solid var(--line);
-  border-radius: 10px; padding: 1.4rem 1.6rem; box-shadow: 0 12px 40px rgba(0, 0, 0, .5); }
+  border-radius: 10px; padding: 1.4rem 1.6rem; box-shadow: var(--card-shadow); }
 .modal-card h2 { margin: 0 0 .3rem; font-size: 1.4rem; }
 .modal-intro { margin: 0 0 1rem; color: var(--text-soft); }
 .modal-card fieldset { border: 0; padding: 0; margin: 0 0 1rem; }
@@ -354,6 +411,7 @@ body:has(#done:not([hidden])) .body-toggle { z-index: 9; }
 .test-option input:disabled + span:hover { background: var(--control); }
 .test-option.correct input + span, .test-option.correct input:disabled + span:hover { border-color: var(--right); background: var(--right-bg); color: var(--right-text); }
 .test-option.picked input + span, .test-option.picked input:disabled + span:hover { border-color: var(--wrong); background: var(--wrong-bg); color: var(--wrong-text); }
+.test-tag { font-style: normal; font-weight: 600; }
 .test-blank { margin: 0 0 .3rem; font-weight: 600; color: var(--wrong); }
 .test-foot { display: flex; align-items: center; gap: .6rem; }
 .test-focus { margin-left: auto; font: inherit; font-size: 12px; color: inherit; background: var(--control);
@@ -380,15 +438,89 @@ body.demo > :not(.scene) { display: none !important; }   /* the art demo: the st
 .tile-btn:hover .icon { filter: brightness(1.15); }
 .tile-btn:active .icon { transform: translate(1px, 1px); filter: brightness(.9); }
 .tile-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.bar-level { margin-left: auto; display: flex; align-items: center; gap: .4rem; font-size: 12px;
-  text-transform: uppercase; letter-spacing: .05em; color: var(--level-label); }
-.bar-level select { font: inherit; font-size: 13px; text-transform: none; letter-spacing: 0; color: var(--text);
-  background: var(--select-bg); border: 1px solid var(--deck-line); border-radius: 4px; padding: .2rem .4rem; cursor: pointer; }
-.bar-level select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.bar-level { margin-left: auto; display: flex; align-items: center; gap: .4rem; font: inherit; font-size: 12px;
+  text-transform: uppercase; letter-spacing: .05em; color: var(--level-label); background: var(--select-bg);
+  border: 1px solid var(--deck-line); border-radius: 4px; padding: .25rem .5rem; cursor: pointer; }
+.bar-level:hover { filter: brightness(1.15); }
+.bar-level:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.bar-badge { color: var(--on-accent); background: var(--accent); border-radius: 3px; padding: 0 .35rem;
+  letter-spacing: 0; text-transform: none; }
 @media (max-width: 600px) {
   .cards .bar { gap: .5rem; }
-  .bar-level span { display: none; }
-  .bar-level select { font-size: 12px; padding: .15rem .2rem; }
+  .bar-level > span { display: none; }
+}
+
+/* Progress (js/progress.js, js/reward.js): the XP bar, the Scenery screen's
+   theme tiles and the results screen's rewards. */
+.xp { margin: .2rem 0 .5rem; }
+.xp-head { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; margin-bottom: .3rem; }
+.xp-level { font-family: var(--font-head); font-size: 1.05rem; }
+.xp-nums { font-size: 12px; color: var(--text-soft); font-variant-numeric: tabular-nums; }
+.xp-track { height: 14px; background: var(--field); border: 1px solid var(--control-line); border-radius: 7px; overflow: hidden; }
+.xp-fill { height: 100%; width: 0; background: var(--accent); border-radius: 7px; transition: width .9s ease-out; }
+.theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: .6rem; margin-top: .9rem; }
+.theme-tile { display: flex; flex-direction: column; align-items: stretch; gap: .25rem; padding: .4rem; font: inherit;
+  color: var(--text); background: var(--control); border: 2px solid var(--control-line); border-radius: 6px; cursor: pointer; text-align: left; }
+.theme-tile:hover:not(:disabled) { background: var(--control-hover); }
+.theme-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.theme-tile[aria-pressed="true"] { border-color: var(--accent); }
+.theme-tile.locked { cursor: not-allowed; color: var(--text-dim); }
+.theme-art { width: 100%; aspect-ratio: 176 / 104; image-rendering: pixelated; display: block; border-radius: 3px; object-fit: cover; }
+.theme-lock { display: grid; place-items: center; background: var(--page); color: var(--text-dim); }
+.theme-lock svg { width: 24%; height: auto; }
+.theme-name { font-weight: 600; }
+.theme-state { font-size: 12px; color: var(--text-soft); }
+.theme-tile[aria-pressed="true"] .theme-state { color: var(--accent); font-weight: 600; }
+.reward { margin: 0 0 1rem; padding: .7rem .8rem; border: 1px solid var(--control-line); border-radius: 6px; background: var(--control); }
+.reward-title { margin: 0 0 .4rem; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--text-dim); }
+.reward-rows { display: grid; grid-template-columns: 1fr auto; gap: .2rem 1rem; margin: 0 0 .7rem; font-size: 14px; }
+.reward-rows dt, .reward-rows dd { margin: 0; animation: reward-in .3s ease-out both; }
+.reward-rows dd { text-align: right; font-variant-numeric: tabular-nums; color: var(--right); font-weight: 600; }
+.reward-rows .reward-streak { color: var(--flag); }
+.reward-rows .reward-total { border-top: 1px solid var(--control-line); padding-top: .25rem; font-weight: 700; color: var(--text); }
+.reward-rows dd.reward-total { color: var(--right); }
+.reward-rows > :nth-child(n+3) { animation-delay: .1s; }
+.reward-rows > :nth-child(n+5) { animation-delay: .2s; }
+.reward-rows > :nth-child(n+7) { animation-delay: .3s; }
+@keyframes reward-in { from { opacity: 0; transform: translateY(4px); } }
+.reward-levelup { margin: .5rem 0 0; font-weight: 700; color: var(--flag); animation: reward-in .4s ease-out both; }
+.reward-unlocks[hidden] { display: none; }
+.reward-unlocks { list-style: none; padding: 0; margin: .5rem 0 0; display: flex; flex-direction: column; gap: .4rem; }
+.reward-unlock { display: flex; align-items: center; gap: .6rem; animation: reward-in .4s ease-out both; font-weight: 600; }
+.reward-unlock .theme-art { width: 112px; flex: none; }
+.reward-unlock span { flex: 1; }
+.reward-use { font: inherit; font-size: 13px; color: var(--on-accent); background: var(--accent); border: 1px solid var(--accent);
+  border-radius: 4px; padding: .25rem .7rem; cursor: pointer; }
+.reward-use:disabled { opacity: .7; cursor: default; }
+/* The level-up popup (js/reward.js levelUp) with its confetti canvas. */
+.levelup { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: 16px;
+  background: var(--sheet-scrim); animation: levelup-fade .25s ease-out both; }
+.levelup-confetti { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+.levelup-card { position: relative; width: min(420px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; text-align: center;
+  padding: 1.6rem 1.6rem 1.3rem; background: var(--deck-bg); color: var(--text); border: 3px solid var(--accent);
+  border-radius: var(--deck-radius); box-shadow: var(--deck-shadow); animation: levelup-pop .5s cubic-bezier(.2, 1.4, .4, 1) both; }
+.levelup-kicker { margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: .12em; color: var(--text-soft); }
+.levelup-title { margin: .1rem 0 0; font-size: 2.3rem; line-height: 1.1; color: var(--flag); }
+.levelup-level { margin: .2rem auto .6rem; width: 5.5rem; height: 5.5rem; display: grid; place-items: center; border-radius: 50%;
+  font-family: var(--font-head); font-size: 3rem; font-weight: 700; color: var(--on-accent); background: var(--accent);
+  box-shadow: 0 0 0 4px var(--deck-bg), 0 0 0 7px var(--flag); animation: levelup-pop .6s .15s cubic-bezier(.2, 1.6, .4, 1) both; }
+.levelup-new { margin: .4rem 0 .5rem; font-weight: 700; }
+.levelup-themes { display: flex; flex-direction: column; gap: .6rem; margin-bottom: .9rem; }
+.levelup-theme { display: flex; flex-direction: column; align-items: center; gap: .35rem; }
+.levelup-theme .theme-art { width: 100%; max-width: 300px; border: 2px solid var(--control-line); }
+.levelup-name { font-family: var(--font-head); font-size: 1.2rem; font-weight: 700; }
+.levelup-use, .levelup-continue { font: inherit; font-weight: 600; border-radius: 4px; padding: .45rem 1.2rem; cursor: pointer; }
+.levelup-use { color: var(--on-accent); background: var(--accent); border: 1px solid var(--accent); }
+.levelup-continue { margin-top: .3rem; color: var(--text); background: var(--control); border: 1px solid var(--control-line); }
+.levelup-use:hover { background: var(--accent-hover); }
+.levelup-continue:hover { background: var(--control-hover); }
+.levelup-use:focus-visible, .levelup-continue:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@keyframes levelup-fade { from { opacity: 0; } }
+@keyframes levelup-pop { from { opacity: 0; transform: scale(.6); } }
+@media (prefers-reduced-motion: reduce) {
+  .levelup, .levelup-card, .levelup-level { animation: none; }
+  .xp-fill { transition: none; }
+  .reward-rows dt, .reward-rows dd, .reward-levelup, .reward-unlock { animation: none; }
 }
 
 /* The dev art sheet (from TimelineGuesser), in the theme's colours. */
@@ -452,9 +584,9 @@ body.demo > :not(.scene) { display: none !important; }   /* the art demo: the st
 .pe-stage { display: flex; min-height: 200px; max-height: min(62vh, 560px); padding: 10px; background: var(--field); border: 1px solid var(--line); border-radius: 10px; overflow: auto; }
 #pe-canvas { display: block; flex: 0 0 auto; margin: auto; cursor: crosshair; touch-action: none; image-rendering: pixelated; }
 .pe-palette { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; }
-.pe-swatch { aspect-ratio: 1; min-width: 0; padding: 0; border: 2px solid transparent; border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .25); }
+.pe-swatch { aspect-ratio: 1; min-width: 0; padding: 0; border: 2px solid transparent; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--swatch-edge); }
 .pe-swatch[aria-checked="true"] { border-color: var(--text); box-shadow: 0 0 0 2px var(--accent); }
-.pe-clear { background: repeating-conic-gradient(#c9cfd8 0 25%, #e6e9ee 0 50%) 0 0 / 8px 8px; }
+.pe-clear { background: repeating-conic-gradient(var(--checker-a) 0 25%, var(--checker-b) 0 50%) 0 0 / 8px 8px; }
 .pe-hint { margin: 8px 0 0; font-size: 12px; color: var(--text-dim); }
 .pe-side h4 { margin: 14px 0 6px; font-size: 13px; }
 .pe-preview { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }

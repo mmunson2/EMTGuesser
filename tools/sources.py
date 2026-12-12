@@ -1,21 +1,23 @@
 """Search the source data, to find what to put in build/parts_table.py.
 
-    tools/sources.py bp3d REGEX       BodyParts3D elements whose English name
-                                      matches, and the part that claims each
-    tools/sources.py concept REGEX    BodyParts3D IS-A / PART-OF concepts
-                                      (usable as plain selectors), with sizes
-    tools/sources.py hra FILE [REGEX] nodes of an HRA GLB (FILE: name without
-                                      .glb, e.g. pelvis-female); no FILE: list them
-    tools/sources.py za REGEX         Z-Anatomy objects (name, type, size, bounds)
-    tools/sources.py za --refresh     rebuild the Z-Anatomy index (needs Blender, ~1 min)
-    tools/sources.py part ID          what a built part in data/bodydata.js is made of
+    make sources ARGS="bp3d REGEX"       BodyParts3D elements whose English name
+                                         matches, and the part that claims each
+    make sources ARGS="concept REGEX"    BodyParts3D IS-A / PART-OF concepts
+                                         (usable as plain selectors), with sizes
+    make sources ARGS="hra FILE [REGEX]" nodes of an HRA GLB (FILE: name without
+                                         .glb, e.g. pelvis-female); no FILE: list them
+    make sources ARGS="za REGEX"         Z-Anatomy objects (name, type, size, bounds)
+    make sources ARGS="za --refresh"     rebuild the Z-Anatomy index (Blender, ~1 min;
+                                         $BLENDER, default blender)
+    make sources ARGS="part ID"          what a built part in data/bodydata.js is made of
 
-Regexes are case-insensitive. Run with .venv/bin/python (make setup).
+Regexes are case-insensitive. Or run with .venv/bin/python tools/sources.py.
 Body-space bounds are metres, y up, +x = patient's left, +z anterior.
 """
 
 import csv
 import json
+import os
 import re
 import subprocess
 import sys
@@ -65,7 +67,7 @@ def hra(name=None, pattern=""):
 
 def za(pattern):
     if pattern == "--refresh":
-        subprocess.run(["blender", "-b", "--factory-startup", "--disable-autoexec",
+        subprocess.run([os.environ.get("BLENDER", "blender"), "-b", "--factory-startup", "--disable-autoexec",
                         str(ZA / "Z-Anatomy" / "Startup.blend"),
                         "--python", str(ROOT / "tools" / "za_index.py"), "--", str(ZA_INDEX)],
                        check=True, stdout=subprocess.DEVNULL)

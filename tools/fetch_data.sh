@@ -7,18 +7,53 @@
 #                     skin-female (used by fit_hra.py)
 #   z-anatomy/        Z-Anatomy.zip and its Startup.blend (~430 MB)
 #
-# Then `make export-zanatomy` (Blender) makes z-anatomy/obj/. HRA files come
-# from each organ's `latest` version: if a download replaces a file the fits
-# were made with, rerun `make fit-hra` and `make fit-anny`.
+# Then `make export-zanatomy` (Blender) makes z-anatomy/obj/.
+#
+# Checksums: the BodyParts3D files and the HRA GLBs are checked against the
+# sha256 of the copies the model and fits were built from (sha256_of below).
+# A mismatch stops the script with the download left as <dest>.part: the
+# source has changed (BodyParts3D's LATEST, or an HRA organ's `latest`
+# pointing at a new version), so rerun `make fit-hra` / `make fit-anny`
+# and `make model` with it, then update the hash. Not pinned, since no
+# reference copy was kept: the HRA graph.json files (they name the
+# current version) and Z-Anatomy.zip (GitHub `master`, floats).
 set -euo pipefail
 DATA="${1:-$HOME/Projects/datasets}"
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
+
+sha256_of() {  # dest file name -> expected sha256, or nothing if not pinned
+  case "$1" in
+    isa_BP3D_4.0_obj_99.zip) echo 40665852c49f218326590e204db91064a1ecfc3c6f8cbd7bbbcaac62c7cd409e ;;
+    partof_BP3D_4.0_obj_99.zip) echo 9fbc713fffeee924a5a657d9813d84d7eb957bded63adb854931dd5e3eb61c97 ;;
+    isa_element_parts.txt) echo a3de74423f943b0d724ae8f59b3a817f87c423a544f8db98113b1980817cbeaf ;;
+    partof_element_parts.txt) echo 3f5f6df1028eb122b30de77c711597b6bb8e5541658e5985859fd228adbf88ea ;;
+    fallopian-tube-female-left.glb) echo 34817c498e038b599b338f8a35e6c1b3cbda576255c4f2ecca6d9efdebac6c15 ;;
+    fallopian-tube-female-right.glb) echo eec911de07307d1a27cfe27c939e3f3562590e5c419e27decaf3b1d7b13ab038 ;;
+    mammary-gland-female-left.glb) echo e279f2dacb93d44b59dade4f52ed209ddffc1600f228bd544d464dc50663d7d5 ;;
+    mammary-gland-female-right.glb) echo 07d176a3a93761e63de47f86628617e763973cb983ce77d92ec62e8f00a1e1db ;;
+    ovary-female-left.glb) echo defd5cdc4b053b4e92193c5864bab2abae1807864ffde8bde7a7cb57f4736609 ;;
+    ovary-female-right.glb) echo 381df741bf3d2511716e68db3ff70d94c0eda770d28a503af2d9fcb7b65113f8 ;;
+    pelvis-female.glb) echo 6ef3436e42b7203afcdfa075e57098e97c4e1aaaec08cfdacf6300ba3d5a551d ;;
+    skin-female.glb) echo b7dc8b3e5bae070f22f2619b10194b012a6f3cf930836d251828d5893e69594c ;;
+    uterus-female.glb) echo 41014d2b222c2dbbe8d1cc38206b0099ce76d79659a9fdea9f28b8c7d669b864 ;;
+  esac
+}
 
 get() {  # url dest
   [ -s "$2" ] && return
   echo "  $2"
   mkdir -p "$(dirname "$2")"
-  curl -fsSL --retry 3 -o "$2.part" "$1" && mv "$2.part" "$2"
+  curl -fsSL --retry 3 -o "$2.part" "$1"
+  want=$(sha256_of "$(basename "$2")")
+  if [ -n "$want" ]; then
+    got=$(shasum -a 256 "$2.part" | cut -d' ' -f1)
+    if [ "$got" != "$want" ]; then
+      echo "ERROR: $1 has sha256 $got, not the $want the model was built from;" >&2
+      echo "  left as $2.part (see the note at the top of $0)" >&2
+      exit 1
+    fi
+  fi
+  mv "$2.part" "$2"
 }
 
 echo "BodyParts3D -> $DATA/bodyparts3d"
@@ -43,7 +78,12 @@ for name in $names; do
   [ -s "$dest" ] && continue
   base="https://cdn.humanatlas.io/digital-objects/ref-organ/$name/latest"
   get "$base/graph.json" "$DATA/hra-female/$name.graph.json"
-  url=$(grep -o '"https://[^"]*\.glb"' "$DATA/hra-female/$name.graph.json" | head -1 | tr -d '"')
+  # only from the HRA's own CDN, whatever else graph.json names
+  url=$(grep -o '"https://cdn\.humanatlas\.io/[^"]*\.glb"' "$DATA/hra-female/$name.graph.json" | head -1 | tr -d '"' || true)
+  if [ -z "$url" ]; then
+    echo "ERROR: $DATA/hra-female/$name.graph.json names no https://cdn.humanatlas.io/ .glb" >&2
+    exit 1
+  fi
   get "$url" "$dest"
 done
 

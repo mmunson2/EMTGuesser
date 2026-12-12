@@ -16,8 +16,11 @@ def _accessor(gl, binc, i):
     off = bv.get("byteOffset", 0) + a.get("byteOffset", 0)
     stride = bv.get("byteStride", 0)
     if stride and stride != dt.itemsize * n:
-        raw = np.frombuffer(binc, np.uint8, count=stride * a["count"], offset=off)
-        raw = raw.reshape(a["count"], stride)[:, :dt.itemsize * n]
+        # the last element needs only its own bytes, not a whole stride
+        size = dt.itemsize * n
+        raw = np.lib.stride_tricks.as_strided(
+            np.frombuffer(binc, np.uint8, count=max(0, stride * (a["count"] - 1) + size), offset=off),
+            shape=(a["count"], size), strides=(stride, 1))
         return np.ascontiguousarray(raw).view(dt).reshape(a["count"], n)
     return np.frombuffer(binc, dt, count=a["count"] * n, offset=off).reshape(a["count"], n)
 

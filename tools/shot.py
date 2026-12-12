@@ -6,7 +6,7 @@
     make shot ARGS="out.png --start"                          # the start screen
     make shot ARGS="out.png --js 'document.querySelector(\"#start-go\").click()' --start"
     make shot ARGS="out.png --phone --js 'document.querySelector(\"#start-go\").click()'"
-    make shot ARGS="out.png --cards --js 'EMT_SCENE.flyAt(0.5)'"
+    make shot ARGS="out.png --cards --js 'EMT_SCENE.fly(); EMT_SCENE.drive()'"
 
 --phone opens index.html as a phone, which lands on the notecards
 (cards.html); only --js applies there, with D = window.CARDS_DEBUG.
@@ -23,7 +23,9 @@ Write screenshots to the session scratchpad, not the repo.
 import argparse
 import sys
 
-from browser import PHONE, app
+from playwright.sync_api import sync_playwright
+
+from browser import CHROME_ARGS, PHONE, app
 from paths import CARDS_HTML, INDEX_HTML
 
 VIEWS = {"front": (0, 0, 1), "back": (0, 0, -1), "left": (1, 0, 0), "right": (-1, 0, 0),
@@ -88,24 +90,26 @@ def main():
 
 
 def phone_shot(o):
+    """The notecards on their own (no viewer started beside them)."""
     w, h = map(int, o.size.split("x"))
-    with app(400, 300) as desktop:
-        context = desktop.context.browser.new_context(
-            **(PHONE if o.phone else {"viewport": {"width": w, "height": h}}))
+    errors = []
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel="chrome", headless=True, args=CHROME_ARGS)
+        context = browser.new_context(**(PHONE if o.phone else {"viewport": {"width": w, "height": h}}))
         page = context.new_page()
-        errors = []
         page.on("pageerror", lambda e: errors.append(f"page error: {e}"))
+        page.on("console", lambda m: m.type == "error" and errors.append(f"console: {m.text}"))
         page.goto(INDEX_HTML.as_uri() if o.phone else CARDS_HTML.as_uri())
         page.wait_for_function("window.CARDS_DEBUG && window.EMT_SCENE")
         if o.js:
             page.evaluate("(js) => new Function('D', js)(window.CARDS_DEBUG)", o.js)
         page.wait_for_timeout(o.wait)
         page.screenshot(path=o.out)
+        browser.close()
     for e in errors:
         print(e)
     print(f"-> {o.out}")
     return 1 if errors else 0
-
 
 if __name__ == "__main__":
     sys.exit(main())

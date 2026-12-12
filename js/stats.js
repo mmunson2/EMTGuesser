@@ -13,7 +13,9 @@ window.STATS = (() => {
     try { text = localStorage.getItem(KEY); } catch { /* no storage: this visit's results only */ }
     if (text !== null && text !== raw) {
       raw = text;
-      try { all = JSON.parse(text) ?? {}; } catch { all = {}; }
+      try { all = JSON.parse(text); } catch { all = null; }
+      // Anything but an object of lists counts as no results.
+      if (!all || typeof all !== 'object' || Array.isArray(all)) all = {};
     } else if (text === null && raw !== null) { raw = null; all = {}; }
     return all;
   }
@@ -21,15 +23,15 @@ window.STATS = (() => {
     try { raw = JSON.stringify(all); localStorage.setItem(KEY, raw); } catch { /* private mode: not kept */ }
   }
   return {
-    of: (id) => load()[id] ?? [],
+    of: (id) => (Array.isArray(load()[id]) ? all[id] : []),
     record(id, score) {
       load();
-      all[id] = [...(all[id] ?? []), Math.round(score * 100) / 100].slice(-KEEP);
+      all[id] = [...(Array.isArray(all[id]) ? all[id] : []), Math.round(score * 100) / 100].slice(-KEEP);
       save();
     },
     overrule(id) {
       const list = load()[id];
-      if (list?.length) { all[id] = [...list.slice(0, -1), 1]; save(); }
+      if (Array.isArray(list) && list.length) { all[id] = [...list.slice(0, -1), 1]; save(); }
     },
   };
 })();

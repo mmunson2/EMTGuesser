@@ -3,11 +3,12 @@
 
     python3 tools/scenery.py            # or: make scenery
 
-Every scenery **level** (`LEVELS`) swaps all of it: its own 32-colour
-palette (tools/palette.py PALETTES), sprites, sky sprites and `LOOK` (the
-sky, sun, mountain ranges, road and shore colours that js/scene.js
-paints, and which beat tree stands between the lamps). This file is the
-builder and the **vaporwave** level; tools/alpine.py is the **Alpine** one.
+Every scenery **level** (the `levels` in main()) swaps all of it: its own
+32-colour palette (tools/palette.py PALETTES), sprites, sky sprites and
+`LOOK` (the sky, sun, mountain ranges, road and shore colours that
+js/scene.js paints, and which beat tree stands between the lamps). This
+file is the builder and the **vaporwave** level; the others are
+tools/alpine.py, soviet.py, medieval.py, murica.py and seattle.py.
 A level keeps the sprite names js/scene.js asks for (hospital, clinic,
 house_*, lamp, power_pole, wreck, ambulance*, helicopter*, wheel1/2,
 rotor1-3, tail_rotor1/2, heli_door, medic1/2, stretcher*, rear_door,
@@ -30,12 +31,18 @@ open country between towns and cities, and the two never mix):
   country   beside the open road: cacti, rocks, shrubs, billboards, road
             signs, power poles
   parked    cars parked along the far side of the road in towns and cities
-  vehicle   the ambulance (frames: lights off, two flash states) and its
-            wheel (two frames, turning); `wheels` gives each wheel's centre
-            on the body, in art px; the helicopter (same frames), with its
-            rotor's hub, tail rotor, skids' middle and side door
+  vehicle   the ambulance (frames: lights off, two flash states); `wheels`
+            gives each wheel's centre on the body, in art px; the
+            helicopter (same frames), with its rotor's hub, tail rotor,
+            skids' middle and side door
+  wheel     the ambulance's wheel (two frames, turning), drawn at `wheels`
   rotor     the helicopter's main rotor (three foreshortenings) and tail
             rotor (two), not outlined
+  rescue    medics, stretchers (empty and with the patient), the rear
+            door, the wreck
+  fx        answer reactions round the ambulance: hearts, sparkles, crosses
+  far       distant buildings on a painted range's knolls (other levels;
+            `landmarks` on the range), not outlined
 """
 import json
 import math
@@ -1064,8 +1071,8 @@ NEEDED = ["hospital", "clinic", "lamp", "power_pole", "ambulance", "ambulance_fl
 
 
 # ------------------------------------------------ day, night and weather
-# Shared by the levels with `phases` and `weather` (tools/seattle.py,
-# tools/alpine.py): palette maps, recoloured looks, lit pixels.
+# Shared by the levels with `phases` and `weather` (every level but
+# vaporwave): palette maps, recoloured looks, lit pixels.
 def ramp_map(pairs):
     """A palette map {hex: hex} from (from, to) pairs."""
     return {a: b for a, b in pairs}
@@ -1179,9 +1186,15 @@ def main():
         "alpine": build("alpine", alpine.PALETTE, palette.PALETTES["alpine"], alpine.SPRITES, alpine.SKY, alpine.LOOK,
                         alpine.PHASES, alpine.lights,
                         {"every": alpine.WEATHER_MIN, "odds": alpine.WEATHER_ODDS, "kinds": alpine.WEATHER}),
-        "soviet": build("soviet", soviet.PALETTE, palette.PALETTES["soviet"], soviet.SPRITES, soviet.SKY, soviet.LOOK),
-        "medieval": build("medieval", medieval.PALETTE, palette.PALETTES["medieval"], medieval.SPRITES, medieval.SKY, medieval.LOOK),
-        "murica": build("murica", murica.PALETTE, palette.PALETTES["murica"], murica.SPRITES, murica.SKY, murica.LOOK),
+        "soviet": build("soviet", soviet.PALETTE, palette.PALETTES["soviet"], soviet.SPRITES, soviet.SKY, soviet.LOOK,
+                        soviet.PHASES, soviet.lights,
+                        {"every": soviet.WEATHER_MIN, "odds": soviet.WEATHER_ODDS, "kinds": soviet.WEATHER}),
+        "medieval": build("medieval", medieval.PALETTE, palette.PALETTES["medieval"], medieval.SPRITES, medieval.SKY, medieval.LOOK,
+                          medieval.PHASES, medieval.lights,
+                          {"every": medieval.WEATHER_MIN, "odds": medieval.WEATHER_ODDS, "kinds": medieval.WEATHER}),
+        "murica": build("murica", murica.PALETTE, palette.PALETTES["murica"], murica.SPRITES, murica.SKY, murica.LOOK,
+                        murica.PHASES, murica.lights,
+                        {"every": murica.WEATHER_MIN, "odds": murica.WEATHER_ODDS, "kinds": murica.WEATHER}),
         "seattle": build("seattle", seattle.PALETTE, palette.PALETTES["seattle"], seattle.SPRITES, seattle.SKY, seattle.LOOK,
                          seattle.PHASES, seattle.lights,
                          {"every": seattle.WEATHER_MIN, "odds": seattle.WEATHER_ODDS, "kinds": seattle.WEATHER}),

@@ -13,7 +13,7 @@ PY := .venv/bin/python
 export ANATOMY_DATA := $(DATA)
 
 .PHONY: help setup setup-anny fetch model export-zanatomy fit-hra fit-zanatomy fit-anny \
-        check perf shot icons scenery clean-venv
+        check perf shot thumbs icons scenery sources page clean-venv
 
 help:  ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-16s %s\n", $$1, $$2}'
@@ -49,11 +49,11 @@ fit-zanatomy: setup  ## Refit Z-Anatomy onto our body (after export-zanatomy)
 fit-anny: setup-anny  ## Refit the female skin (when the female anatomy changes; slow)
 	$(PY) build/fit_anny.py "$(BP3D)" "$(HRA)"
 
-icons:  ## Pixel-art buttons and logo -> js/icons.js (art in tools/icons.py)
-	python3 tools/icons.py
+icons: setup  ## Pixel-art buttons and logo -> js/icons.js (art in tools/icons.py)
+	$(PY) tools/icons.py
 
-scenery:  ## Pixel-art street and ambulance -> js/scenery.js (art in tools/scenery.py)
-	python3 tools/scenery.py
+scenery: setup  ## Pixel-art street and ambulance -> js/scenery.js (art in tools/scenery.py)
+	$(PY) tools/scenery.py
 
 check: setup  ## Validate questions, names and the model in headless Chrome
 	$(PY) tools/check.py $(ARGS)
@@ -61,8 +61,17 @@ check: setup  ## Validate questions, names and the model in headless Chrome
 perf: setup  ## Time the scene, notecards and viewer hot paths: make perf ARGS=--scene
 	$(PY) tools/perf.py $(ARGS)
 
+thumbs: setup  ## The Scenery screen's tiles -> img/scenery/<level>.png (make thumbs ARGS=seattle)
+	$(PY) tools/thumbs.py $(ARGS)
+
 shot: setup  ## Screenshot the app: make shot ARGS="--body female --solo cardiovascular"
 	$(PY) tools/shot.py $(ARGS)
+
+sources: setup  ## Search the source data: make sources ARGS="bp3d 'femur|tibia'" (see tools/sources.py)
+	BLENDER="$(BLENDER)" $(PY) tools/sources.py $(ARGS)
+
+page: setup  ## A cited page as text, grepped: make page ARGS="-q <question id> <regex>"
+	$(PY) tools/page.py $(ARGS)
 
 clean-venv:  ## Delete .venv
 	rm -rf .venv

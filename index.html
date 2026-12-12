@@ -12,12 +12,13 @@
   if (TO_CARDS) location.replace('cards.html');
 </script>
 <link rel="stylesheet" href="css/styles.css">
+<script src="js/progress.js"></script>
 <script src="js/level.js"></script>
 </head>
 <body>
 <div class="app">
   <header class="bar">
-    <h1 id="picked" data-t="viewer.none"></h1>
+    <h1 id="picked" aria-live="polite" data-t="viewer.none"></h1>
     <div class="tools">
       <button type="button" id="controls-open" data-t="controls.open"></button>
       <button type="button" id="hide-selected" hidden
@@ -43,10 +44,9 @@
                  data-t-placeholder="quiz.guessPlaceholder" data-t-aria-label="quiz.guessLabel">
         </form>
         <div class="quiz-result" id="quiz-result" hidden>
-          <p class="quiz-verdict" id="quiz-verdict"></p>
+          <p class="quiz-verdict" id="quiz-verdict" aria-live="polite"></p>
           <ul class="quiz-keys" id="quiz-keys" hidden></ul>
           <p class="quiz-answer" id="quiz-answer" hidden></p>
-          <p class="quiz-clue" id="quiz-clue" hidden></p>
           <p class="quiz-explain" id="quiz-explain"></p>
           <a class="quiz-source" id="quiz-source" target="_blank" rel="noopener"></a>
         </div>

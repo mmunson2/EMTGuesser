@@ -1,7 +1,7 @@
 // Vocab: the medical terminology tables of the course textbook, Emergency
 // Care and Transportation of the Sick and Injured, 12th ed. (AAOS), ch. 5:
 // Table 5-9 (word roots), 5-10 (prefixes), 5-11 (suffixes) and 5-12
-// (abbreviations), transcribed from Table_Screenshots/. One row per table
+// (abbreviations), transcribed from screenshots of those tables (not kept). One row per table
 // row: [term, meaning, options]. A question is generated per row (`vo-`
 // ids), asking for the meaning as a typed answer (js/grade.js).
 //
@@ -11,7 +11,9 @@
 // (bar "of", "per" and the like; words in parentheses are optional); one
 // with several meanings, separated by "|", needs any one in full.
 // Options: `keys` replaces the generated keys, `also` adds synonyms to a
-// one-idea key, `forbid` as in the other banks.
+// one-idea key (an abbreviation of several words has one idea per word, so
+// a whole-phrase synonym like "stroke" for CVA needs `keys` instead),
+// `forbid` and `tests` as in the other banks.
 // Loaded before questions.en.js, whose CATEGORIES lists it.
 window.VOCAB = {
   root: [
@@ -356,7 +358,8 @@ window.VOCAB = {
     ['CRT', 'capillary refill time|cathode ray tube'],
     ['CSF', 'cerebrospinal fluid'],
     ['CT', 'computed tomography', { keys: [['computed', 'computerized', 'computer'], ['tomography']] }],
-    ['CVA', 'cerebrovascular accident', { also: ['stroke'] }],
+    ['CVA', 'cerebrovascular accident', { keys: [['cerebrovascular accident', 'cerebral vascular accident', 'stroke']],
+      tests: { pass: ['stroke'], fail: ['cerebrovascular'] } }],
     ['DM', 'diabetes mellitus'],
     ['DNR', 'do not resuscitate', { keys: [['do not', 'dont', "don't"], ['resuscitate']] }],
     ['DOA', 'dead on arrival', { keys: [['dead'], ['arrival']] }],
@@ -371,7 +374,8 @@ window.VOCAB = {
     ['Dx', 'diagnosis'],
     ['ECG', 'electrocardiogram'],
     ['ED', 'emergency department|erectile dysfunction'],
-    ['EDC', 'estimated date of confinement', { also: ['due date', 'estimated due date'] }],
+    ['EDC', 'estimated date of confinement', { keys: [['estimated date of confinement', 'due date', 'estimated date of delivery']],
+      tests: { pass: ['due date', 'estimated due date'], fail: ['estimated date'] } }],
     ['EEG', 'electroencephalogram'],
     ['EKG', 'electrocardiogram'],
     ['ENT', 'ears, nose, and throat'],
@@ -438,7 +442,8 @@ window.VOCAB = {
     ['MAE', 'moves all extremities', { forbid: ['well'] }],
     ['MAEW', 'moves all extremities well'],
     ['mg', 'milligram'],
-    ['MI', 'myocardial infarction', { also: ['heart attack'] }],
+    ['MI', 'myocardial infarction', { keys: [['myocardial infarction', 'heart attack']],
+      tests: { pass: ['heart attack'], fail: ['heart'] } }],
     ['MICU', 'mobile intensive care unit|medical intensive care unit'],
     ['min', 'minute'],
     ['mL', 'milliliter', { also: ['millilitre'] }],
@@ -492,7 +497,8 @@ window.VOCAB = {
     ['PMH', 'past medical history'],
     ['PND', 'paroxysmal nocturnal dyspnea'],
     ['po', 'per os (by mouth)', { keys: [['mouth', 'os', 'oral', 'orally']] }],
-    ['PO', 'postoperative, post-op', { keys: [['postoperative', 'post op', 'after surgery']] }],
+    ['PO', 'postoperative, post-op', { keys: [['postoperative', 'post op', 'after surgery', 'by mouth', 'per os', 'orally', 'oral']],
+      tests: { pass: ['by mouth'] } }],
     ['PRN', 'pro re nata (as needed)', { keys: [['needed', 'necessary', 'need', 'pro re nata']] }],
     ['psi', 'pounds per square inch'],
     ['PSVT', 'paroxysmal supraventricular tachycardia'],
@@ -596,6 +602,7 @@ window.VOCAB_QUESTIONS = (function () {
         answer: meanings.join('; ').replace(/^./, (c) => c.toUpperCase()) + '.',
       };
       if (opts.forbid) q.forbid = opts.forbid;
+      if (opts.tests) q.tests = opts.tests;
       out.push(q);
     }
   }

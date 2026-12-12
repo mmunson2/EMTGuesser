@@ -15,11 +15,15 @@ PHONE = {"user_agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) A
          "viewport": {"width": 390, "height": 844}, "is_mobile": True, "has_touch": True}
 
 
+# Software WebGL (headless Chrome has no GPU), for the 3D body.
+CHROME_ARGS = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
+
+
 @contextmanager
 def app(width=1400, height=900):
     with sync_playwright() as p:
         browser = p.chromium.launch(channel="chrome", headless=True,
-                                    args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+                                    args=CHROME_ARGS)
         page = browser.new_page(viewport={"width": width, "height": height})
         page.errors = []
         page.on("pageerror", lambda e: page.errors.append(f"page error: {e}"))

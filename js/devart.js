@@ -75,8 +75,10 @@
     for (var i = 0; i < a.px.length; i++) s += a.px[i] < 0 ? '.' : CODES.charAt(a.px[i]);
     return s;
   }
-  function artFromSprite(sp) {    // a scenery/sky sprite: keys into SCENE.palette
-    var a = blankArt(sp.w, sp.h, SCENE.colours);
+  /** A scenery/sky sprite's own art (keys into SCENE.palette), at its own
+   * size: js/scene.js keeps that in w0/h0 once an edit has resized it. */
+  function artFromSprite(sp) {
+    var a = blankArt(sp.w0 ?? sp.w, sp.h0 ?? sp.h, SCENE.colours);
     for (var i = 0; i < sp.px.length; i++) {
       var ch = sp.px.charAt(i);
       a.px[i] = ch === '.' ? -1 : SCENE.colours.indexOf(SCENE.palette[ch]);
@@ -145,15 +147,22 @@
   }
   var artOverrides = {};
   function currentArt(id) { return copyArt(artOverrides[id] || ART_ORIGINAL[id]); }
+  function sameArt(a, b) { return a.w === b.w && a.h === b.h && artToCodes(a) === artToCodes(b); }
+  function isOriginal(id, a) { return sameArt(a, ART_ORIGINAL[id]); }
 
   /** Puts art into the running page: the scene's sprite or cloud, or the
-   * icon / title SVG symbol. */
+   * icon / title SVG symbol. A scene sprite's original art clears the
+   * override instead, so the scene draws its own (recoloured by phase and
+   * weather, at its own size). */
   function applyArt(id, a) {
     if (!ART_ORIGINAL[id]) return;                   // another level's
     var base = baseOf(id), dash = base.indexOf('-'), group = dash < 0 ? base : base.slice(0, dash), name = base.slice(dash + 1);
     var sm = sceneOf(id);
     if (sm) {
-      if (window.EMT_SCENE) window.EMT_SCENE.setArt(sm[2], artCanvas(a), a.w, a.h);
+      if (window.EMT_SCENE) {
+        if (isOriginal(id, a)) window.EMT_SCENE.setArt(sm[2], null);
+        else window.EMT_SCENE.setArt(sm[2], artCanvas(a), a.w, a.h);
+      }
     } else if (group === 'icon') {
       var sym = document.getElementById('ico-' + name);
       if (sym) sym.innerHTML = iconMarkup(a, ICON_INFO.family[name]);
@@ -176,7 +185,6 @@
     });
   }
   applySaved();
-  // Another level: its sprites, palette and saved edits.
   // Another level: its sprites, buttons, titles, palette and saved edits.
   // (Work in the editor is the old level's; it's left unsaved.)
   window.addEventListener('emt-level', function () {
@@ -245,22 +253,36 @@
     list.appendChild(ul);
   }
 
+  /** A theme the player has unlocked (js/progress.js): only those can be
+   * edited, and a hidden one (vaporwave) has no tab till then. */
+  function unlocked(name) { return !window.EMT_PROGRESS || EMT_PROGRESS.unlocked(name); }
+  function hiddenTheme(name) {
+    return !!window.EMT_PROGRESS && EMT_PROGRESS.THEMES.some(function (th) { return th.id === name && th.hidden; }) && !unlocked(name);
+  }
   /** One tab per scenery level; picking one switches the whole game to it
-   * (js/scene.js), and the list to its art. */
+   * (js/scene.js), and the list to its art. Locked levels' tabs are
+   * disabled, naming the level that unlocks them. */
   function buildLevelTabs() {
-    var box = $('dev-levels'), all = window.EMT_SCENE ? window.EMT_SCENE.levels : [LEVEL];
+    var box = $('dev-levels'), all = (window.EMT_SCENE ? window.EMT_SCENE.levels : [LEVEL]).filter(function (n) { return !hiddenTheme(n); });
+    var open = all.filter(unlocked);
     box.textContent = '';
     box.hidden = all.length < 2;
     all.forEach(function (name) {
       var b = document.createElement('button');
       b.type = 'button';
       b.setAttribute('role', 'tab');
+      b.id = 'dev-tab-' + name;
+      b.setAttribute('aria-controls', 'dev-list');
       b.setAttribute('aria-selected', String(name === LEVEL));
       b.tabIndex = name === LEVEL ? 0 : -1;
       b.dataset.level = name;
       b.textContent = t('level.' + name);
+      if (!unlocked(name)) {
+        b.disabled = true;
+        b.title = t('themes.lockedTip', { n: EMT_PROGRESS.themeLevel(name) });
+      }
       b.addEventListener('click', function () {
-        if (name === LEVEL || !window.EMT_SCENE) return;
+        if (name === LEVEL || !window.EMT_SCENE || !unlocked(name)) return;
         window.EMT_SCENE.setLevel(name);
         var now = $('dev-levels').querySelector('[data-level="' + name + '"]');
         if (now) now.focus();
@@ -269,11 +291,13 @@
         var step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
         if (!step) return;
         e.preventDefault();
-        var next = box.children[(Array.prototype.indexOf.call(box.children, b) + step + all.length) % all.length];
-        next.click(); next = box.querySelector('[data-level="' + next.dataset.level + '"]'); if (next) next.focus();
+        var name2 = open[(open.indexOf(name) + step + open.length) % open.length];   // unlocked tabs only
+        var next = box.querySelector('[data-level="' + name2 + '"]');
+        next.click(); next = box.querySelector('[data-level="' + name2 + '"]'); if (next) next.focus();
       });
       box.appendChild(b);
     });
+    $('dev-list').setAttribute('aria-labelledby', 'dev-tab-' + LEVEL);
   }
 
   /** (Re)builds the list, so edits show. */
@@ -281,6 +305,13 @@
     var list = $('dev-list');
     list.textContent = '';
     buildLevelTabs();
+    if (!unlocked(LEVEL)) {
+      var p = document.createElement('p');
+      p.className = 'sheet-line';
+      p.textContent = t('dev.locked', { n: window.EMT_PROGRESS.themeLevel(LEVEL) });
+      list.appendChild(p);
+      return;
+    }
     var info = ICON_INFO;
     devGroup(list, 'logo', TITLE_IDS.map(function (k) {
       var row = devRow(levelId(k), devUse(k, info[k].w * 2, info[k].h * 2), t('dev.size', info[k]), t('dev.' + k));
@@ -317,6 +348,10 @@
     dev.hidden = true;
     $('dev-open').focus();
   }
+  // While the sheet is open the page behind it is inert, so Tab stays in it.
+  new MutationObserver(function () {
+    document.querySelectorAll('body > header, body > main').forEach(function (el) { el.inert = !dev.hidden; });
+  }).observe(dev, { attributes: true, attributeFilter: ['hidden'] });
   $('dev-open').addEventListener('click', openDev);
   $('dev-close').addEventListener('click', closeDev);
   dev.addEventListener('click', function (e) { if (e.target === dev) closeDev(); });
@@ -377,6 +412,7 @@
   pickColour(INK);
 
   function openEditor(id) {
+    if (!unlocked(LEVEL)) return;                  // a locked theme's art can't be changed
     var a = currentArt(id);
     ed = { id: id, art: a, saved: artToCodes(a) + a.w, undo: [], redo: [], zoom: 0 };
     if (a.pal !== shownPal) { buildPalette(a.pal); pickColour(INK); }
@@ -415,7 +451,7 @@
   }
   function undo(back) {
     var from = back ? ed.undo : ed.redo, to = back ? ed.redo : ed.undo;
-    if (!from.length) return;
+    if (!from.length || strokeFrom) return;          // not mid-stroke: its pointerup commits it
     to.push(copyArt(ed.art));
     ed.art = from.pop();
     peRefresh();
@@ -423,13 +459,14 @@
   $('pe-undo').addEventListener('click', function () { undo(true); });
   $('pe-redo').addEventListener('click', function () { undo(false); });
 
-  /** The canvas size: a whole number of screen px per art pixel - fitted
-   * to the stage until the user zooms (ed.zoom), then theirs. */
   /** The biggest zoom whose canvas stays inside what browsers will draw. */
   function peMaxZoom(a) {
     var side = Math.max(a.w, a.h) * (window.devicePixelRatio || 1);
     return PE_ZOOMS.filter(function (z, i) { return i === 0 || z * side <= PE_CANVAS_MAX; }).pop();
   }
+  /** The canvas size: a whole number of screen px per art pixel - fitted
+   * to the stage until the user zooms (ed.zoom), then theirs. Then the
+   * buttons, the drawing and the preview. */
   function peRefresh() {
     var a = ed.art;
     if (ed.zoom) peZoom = ed.zoom;
@@ -449,7 +486,7 @@
     $('pe-undo').disabled = !ed.undo.length;
     $('pe-redo').disabled = !ed.redo.length;
     $('pe-edited').hidden = !artOverrides[ed.id];
-    $('pe-revert').disabled = !artOverrides[ed.id] && artToCodes(a) + a.w === artToCodes(ART_ORIGINAL[ed.id]) + ART_ORIGINAL[ed.id].w;
+    $('pe-revert').disabled = !artOverrides[ed.id] && isOriginal(ed.id, a);
     var saveKey = dirty() || !artOverrides[ed.id] ? 'pe.key.save' : 'pe.key.saved';
     $('pe-save').title = t(saveKey);
     $('pe-save').setAttribute('aria-label', t(saveKey));
@@ -458,38 +495,73 @@
     pePreview();
   }
 
+  /** The editor's own colours, from the theme's tokens (css/styles.css). */
+  var PE_COL = {};
+  function readColours() {
+    var css = getComputedStyle(document.documentElement);
+    ['checker-a', 'checker-b', 'pe-grid', 'pe-grid-strong', 'pe-hover', 'scene-page', 'control'].forEach(function (k) {
+      PE_COL[k] = css.getPropertyValue('--' + k).trim();
+    });
+  }
   function peDraw() {
     var a = ed.art, z = peZoom, dpr = window.devicePixelRatio || 1, g = peCtx;
+    readColours();
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     var preview = shape ? shapePixels(shape) : null;
     for (var y = 0; y < a.h; y++) {
       for (var x = 0; x < a.w; x++) {
         var c = a.px[y * a.w + x];
-        if (preview && preview[y * a.w + x]) c = peColour;
-        if (c < 0) {                                  // clear: a checkerboard
-          g.fillStyle = (x + y) % 2 ? '#c9cfd8' : '#e6e9ee';
-          g.fillRect(x * z, y * z, z, z);
-        } else {
-          g.fillStyle = a.pal[c];
-          g.fillRect(x * z, y * z, z, z);
-        }
+        paintCell(x, y, preview && preview[y * a.w + x] ? peColour : c);
       }
     }
     if (gridOn() && z >= 4) {
-      g.fillStyle = 'rgba(0, 0, 0, .18)';
+      g.fillStyle = PE_COL['pe-grid'];
       for (var gx = 1; gx < a.w; gx++) g.fillRect(gx * z, 0, 1 / dpr, a.h * z);
       for (var gy = 1; gy < a.h; gy++) g.fillRect(0, gy * z, a.w * z, 1 / dpr);
       if (z >= 8) {                                    // every 8th line stronger
-        g.fillStyle = 'rgba(0, 0, 0, .35)';
+        g.fillStyle = PE_COL['pe-grid-strong'];
         for (gx = 8; gx < a.w; gx += 8) g.fillRect(gx * z, 0, 1 / dpr, a.h * z);
         for (gy = a.h - 8; gy > 0; gy -= 8) g.fillRect(0, gy * z, a.w * z, 1 / dpr);
       }
     }
-    if (peHover && !shape) {
-      g.strokeStyle = 'rgba(255, 255, 255, .9)';
-      g.lineWidth = 1;
-      g.strokeRect(peHover[0] * z + 0.5, peHover[1] * z + 0.5, z - 1, z - 1);
-    }
+    drawHover();
+  }
+  /** One art pixel's square in colour c (-1 clear: a checkerboard). */
+  function paintCell(x, y, c) {
+    var z = peZoom;
+    peCtx.fillStyle = c < 0 ? PE_COL[(x + y) % 2 ? 'checker-a' : 'checker-b'] : ed.art.pal[c];
+    peCtx.fillRect(x * z, y * z, z, z);
+  }
+  /** Repaints one cell as peDraw would (its square and the grid lines on
+   * its left and top edges, which lie inside it), so moving the hover
+   * cursor costs two cells, not the whole canvas. */
+  function redrawCell(p) {
+    var a = ed.art, z = peZoom, dpr = window.devicePixelRatio || 1, g = peCtx, x = p[0], y = p[1];
+    if (x < 0 || y < 0 || x >= a.w || y >= a.h) return;
+    paintCell(x, y, a.px[y * a.w + x]);
+    if (!gridOn() || z < 4) return;
+    g.fillStyle = PE_COL['pe-grid'];
+    if (x > 0) g.fillRect(x * z, y * z, 1 / dpr, z);
+    if (y > 0) g.fillRect(x * z, y * z, z, 1 / dpr);
+    if (z < 8) return;
+    g.fillStyle = PE_COL['pe-grid-strong'];
+    if (x > 0 && x % 8 === 0) g.fillRect(x * z, y * z, 1 / dpr, z);
+    if (y > 0 && (a.h - y) % 8 === 0) g.fillRect(x * z, y * z, z, 1 / dpr);
+  }
+  function drawHover() {
+    if (!peHover || shape) return;
+    var z = peZoom;
+    peCtx.strokeStyle = PE_COL['pe-hover'];
+    peCtx.lineWidth = 1;
+    peCtx.strokeRect(peHover[0] * z + 0.5, peHover[1] * z + 0.5, z - 1, z - 1);
+  }
+  /** The hover cursor moved (to null: off the canvas). */
+  function moveHover(p) {
+    var was = peHover;
+    if (was && p && was[0] === p[0] && was[1] === p[1]) return;
+    peHover = p;
+    if (was) redrawCell(was);
+    drawHover();
   }
   function gridOn() { return $('pe-grid').getAttribute('aria-pressed') === 'true'; }
   function toggleGrid() {
@@ -622,17 +694,18 @@
   peCanvas.addEventListener('pointermove', function (e) {
     if (!ed) return;
     var p = cellAt(e);
-    peHover = p;
     if (pencilAt) {
+      peHover = p;
       linePixels(pencilAt[0], pencilAt[1], p[0], p[1], setPx);
       pencilAt = p;
       peDraw();
     } else if (shape) {
+      peHover = p;
       shape.x1 = p[0]; shape.y1 = p[1]; shape.square = e.shiftKey;
       peDraw();
-    } else peDraw();
+    } else moveHover(p);
   });
-  peCanvas.addEventListener('pointerleave', function () { peHover = null; if (ed && !shape) peDraw(); });
+  peCanvas.addEventListener('pointerleave', function () { if (ed && !shape) moveHover(null); else peHover = null; });
   function endStroke() {
     if (!ed) return;
     if (pencilAt) pencilAt = null;
@@ -709,10 +782,11 @@
     var c = document.createElement('canvas'), g = c.getContext('2d');
     var ground = title || (sm && sm[1] === 'sky') ? 0 : 6;
     c.width = a.w * s + 16; c.height = (a.h + ground) * s + 8;
-    var look = SCENE.look || {}, sky = look.sky || ['#7a3fb0'];
+    // (A level without a sky ramp or sidewalk: the theme's colours.)
+    var look = SCENE.look || {}, sky = look.sky || [PE_COL['scene-page']];
     g.fillStyle = title ? ICON_COLOURS[0] : sky[Math.floor(sky.length * 0.6)];
     g.fillRect(0, 0, c.width, c.height);
-    if (ground) { g.fillStyle = look.sidewalk || '#5d5478'; g.fillRect(0, (a.h - 1) * s + 8, c.width, c.height); }
+    if (ground) { g.fillStyle = look.sidewalk || PE_COL.control; g.fillRect(0, (a.h - 1) * s + 8, c.width, c.height); }
     g.drawImage(artCanvas(a, s), 8, 8);
     // The ambulance with its wheels on (the first wheel frame, as used).
     var sp = sm && sm[1] === 'scene' && SCENE.sprites[sm[2]], wheel = SCENE.sprites.wheel1;
@@ -727,8 +801,8 @@
 
   /* ---- Save, revert, download, see it in the game */
   function saveEdit() {
-    var same = artToCodes(ed.art) + ed.art.w === artToCodes(ART_ORIGINAL[ed.id]) + ART_ORIGINAL[ed.id].w;
-    storeArt(ed.id, same ? null : ed.art);
+    if (!unlocked(LEVEL)) return;
+    storeArt(ed.id, isOriginal(ed.id, ed.art) ? null : ed.art);
     applyArt(ed.id, ed.art);
     ed.saved = artToCodes(ed.art) + ed.art.w;
     peRefresh();

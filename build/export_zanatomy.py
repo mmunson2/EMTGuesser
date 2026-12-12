@@ -1,6 +1,6 @@
 """Export the Z-Anatomy objects the build needs to OBJ files. Runs inside Blender:
 
-    blender -b --factory-startup --disable-autoexec <za_dir>/Startup.blend \
+    blender -b --factory-startup --disable-autoexec <za_dir>/Z-Anatomy/Startup.blend \
         --python build/export_zanatomy.py -- <za_dir>/obj
 
 Startup.blend is in Z-Anatomy.zip from
