@@ -15,7 +15,7 @@ window.EMT_PROGRESS = (function () {
     { id: 'soviet', level: 3 },
     { id: 'medieval', level: 4 },
     { id: 'murica', level: 5 },
-    { id: 'vaporwave', level: 6, hidden: true }   // a secret: no tile until unlocked
+    { id: 'vaporwave', level: 999, special: true }
   ];
   var LEVEL_XP = [0, 100, 250, 450, 700, 1000];   // total XP to reach level 1, 2, ...
   var LATER = 400;                                // XP a level after those
@@ -76,7 +76,10 @@ window.EMT_PROGRESS = (function () {
     },
     standing: standing,
     themeLevel: themeLevel,
-    unlocked: function (id) { return levelOf(load().xp) >= themeLevel(id); },
+    unlocked: function (id) {
+      for (var i = 0; i < THEMES.length; i++) if (THEMES[i].id === id && THEMES[i].special) return false;
+      return levelOf(load().xp) >= themeLevel(id);
+    },
     /** `id` if it's unlocked, else the default theme. */
     allowed: function (id) { return id && levelOf(load().xp) >= themeLevel(id) ? id : THEMES[0].id; },
     /** A game finished (`share`, 0..1 of its points, isn't paid on): pays out and
@@ -95,7 +98,7 @@ window.EMT_PROGRESS = (function () {
       r.total = r.game + r.daily + r.streakBonus;
       r.before = standing(s.xp);
       r.after = standing(s.xp + r.total);
-      r.unlocked = THEMES.filter(function (th) { return th.level > r.before.level && th.level <= r.after.level; })
+      r.unlocked = THEMES.filter(function (th) { return !th.special && th.level > r.before.level && th.level <= r.after.level; })
         .map(function (th) { return th.id; });
       save({ xp: s.xp + r.total, streak: r.streak, last: today, games: s.games + 1 });
       return r;

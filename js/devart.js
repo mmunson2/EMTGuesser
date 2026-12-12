@@ -254,10 +254,10 @@
   }
 
   /** A theme the player has unlocked (js/progress.js): only those can be
-   * edited, and a hidden one (vaporwave) has no tab till then. */
+   * edited; a special one (vaporwave) has no tab until unlocked. */
   function unlocked(name) { return !window.EMT_PROGRESS || EMT_PROGRESS.unlocked(name); }
   function hiddenTheme(name) {
-    return !!window.EMT_PROGRESS && EMT_PROGRESS.THEMES.some(function (th) { return th.id === name && th.hidden; }) && !unlocked(name);
+    return !!window.EMT_PROGRESS && EMT_PROGRESS.THEMES.some(function (th) { return th.id === name && (th.hidden || th.special); }) && !unlocked(name);
   }
   /** One tab per scenery level; picking one switches the whole game to it
    * (js/scene.js), and the list to its art. Locked levels' tabs are

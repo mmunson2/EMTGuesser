@@ -26,6 +26,28 @@ window.REWARD = (() => {
     + 'M0 6h12v8H0z"/>'                                              // body
     + '<path fill="var(--page)" d="M5 8h2v2H5zM5.5 10h1v2h-1z"/></svg>';            // keyhole
 
+  // A compact pixel font (5 rows, variable width) for the level-up title.
+  const PXF = {
+    L: [4, 8, 8, 8, 8, 15], E: [4, 15, 8, 14, 8, 15], V: [5, 17, 17, 17, 10, 4],
+    U: [5, 17, 17, 17, 17, 14], P: [4, 14, 9, 14, 8, 8], ' ': [3],
+  };
+  function pixelText(str) {
+    let x = 0, d = '';
+    for (const ch of str) {
+      const f = PXF[ch];
+      if (!f) { x += 3; continue; }
+      const w = f[0];
+      for (let y = 0; y < 5 && y + 1 < f.length; y++) {
+        const row = f[y + 1];
+        for (let bx = 0; bx < w; bx++) if (row & (1 << (w - 1 - bx))) d += `M${x + bx} ${y}h1v1h-1z`;
+      }
+      x += w + 1;
+    }
+    const svg = el('div', 'levelup-pixel');
+    svg.innerHTML = `<svg viewBox="0 0 ${x - 1} 5" shape-rendering="crispEdges" role="img" aria-label="${str}"><path fill="currentColor" d="${d}"/></svg>`;
+    return svg;
+  }
+
   // The XP bar: "Level n", the fill to the next level and the XP.
   function bar(st) {
     const box = el('div', 'xp');
@@ -124,9 +146,9 @@ window.REWARD = (() => {
     card.setAttribute('role', 'dialog');
     card.setAttribute('aria-modal', 'true');
     card.setAttribute('aria-labelledby', 'levelup-title');
-    const title = el('h2', 'levelup-title', t('levelup.title'));
+    const title = pixelText(t('levelup.title'));
     title.id = 'levelup-title';
-    card.append(el('p', 'levelup-kicker', t('levelup.kicker')), title, el('p', 'levelup-level', String(r.after.level)));
+    card.append(title, el('p', 'levelup-level', String(r.after.level)));
     if (r.unlocked.length) {
       card.append(el('p', 'levelup-new', t('levelup.unlocked')));
       const list = el('div', 'levelup-themes');

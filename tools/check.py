@@ -296,8 +296,10 @@ def play_cards(browser):
         problems.append("cards: the done screen has no rewards panel and XP bar")
     # Coursework: only its own questions; Focused is off with nothing focused.
     page.click("#done-again")
-    if not page.is_disabled('input[name=which][value="focused"]'):
-        problems.append("cards: Focused can be picked with nothing focused")
+    page.evaluate("document.querySelector('input[name=which][value=focused]').click()")
+    if not page.is_visible("#start-empty") or page.is_visible("#start-go"):
+        problems.append("cards: Focused with nothing focused should show the empty hint and hide Start")
+    page.evaluate("document.querySelector('input[name=which][value=coursework]').click()")
     # Browse: the whole chosen set, a filter, and a star that adds to Focused.
     page.click("#start-browse")
     shown = page.locator(".browse-item").count()
@@ -503,13 +505,13 @@ def play_progress(browser):
     page.click("#themes-open")
     tiles = page.evaluate("[...document.querySelectorAll('.theme-tile')].map((b) => b.dataset.level + (b.disabled ? '-' : '+'))")
     names = page.evaluate("[...document.querySelectorAll('.theme-name')].map((n) => n.textContent)")
-    if names != ["Seattle", "???", "???", "???", "???"] or page.locator(".theme-tile.locked img").count():
+    if names != ["Seattle", "???", "???", "???", "???", "???"] or page.locator(".theme-tile.locked img").count():
         problems.append(f"progress: locked tiles should be ??? with a padlock, not {names}")
-    if tiles != ["seattle+", "alpine-", "soviet-", "medieval-", "murica-"]:
-        problems.append(f"progress: Scenery tiles at level 1 are {tiles} (vaporwave is hidden till unlocked)")
+    if tiles != ["seattle+", "alpine-", "soviet-", "medieval-", "murica-", "vaporwave-"]:
+        problems.append(f"progress: Scenery tiles at level 1 are {tiles} (vaporwave shows as a mystery)")
     page.evaluate("EMT_PROGRESS.grant(1000); CARDS_DEBUG.renderThemes()")
-    if not page.evaluate("!!document.querySelector('.theme-tile[data-level=vaporwave]:not(:disabled)')"):
-        problems.append("progress: vaporwave has no tile once unlocked")
+    if page.evaluate("!!document.querySelector('.theme-tile[data-level=vaporwave]:not(:disabled)')"):
+        problems.append("progress: vaporwave should stay locked (special unlock only)")
     page.click(".theme-tile[data-level=soviet]")
     if page.evaluate("EMT_SCENE.level + '|' + document.getElementById('start-form').hidden") != "soviet|false":
         problems.append("progress: picking an unlocked tile doesn't change the level and go back to the start screen")
@@ -522,14 +524,15 @@ def play_progress(browser):
     try:
         page.wait_for_selector(".levelup-card", timeout=8000)
         text = page.inner_text(".levelup-card")
-        if "Level up" not in text or "Alpine" not in text:
-            problems.append(f"progress: the level-up popup says {text!r}")
+        has_pixel = page.evaluate("!!document.querySelector('.levelup-pixel svg')")
+        if not has_pixel or "Alpine" not in text:
+            problems.append(f"progress: the level-up popup says {text!r} (pixel title: {has_pixel})")
         page.click(".levelup-continue")
         if page.locator(".levelup").count():
             problems.append("progress: Continue doesn't close the level-up popup")
     except Exception:
         problems.append("progress: no level-up popup after a game that levels up")
-    # The dev art page edits unlocked themes only; vaporwave has no tab till unlocked.
+    # The dev art page edits unlocked themes only; vaporwave (special) has no tab.
     page.evaluate("EMT_PROGRESS.set(null); EMT_SCENE.setLevel('seattle'); DEVART_DEBUG.open()")
     tabs = page.evaluate("[...document.querySelectorAll('#dev-levels button')].map((b) => b.dataset.level + (b.disabled ? '-' : '+'))")
     if tabs != ["alpine-", "soviet-", "medieval-", "murica-", "seattle+"]:
@@ -582,7 +585,7 @@ def play_scene(browser, level="vaporwave"):
     watch(page, tag, problems)
     page.goto((ROOT / "cards.html").as_uri())
     page.wait_for_function("window.EMT_SCENE && window.DEVART_DEBUG")
-    page.evaluate("localStorage.removeItem(DEVART_DEBUG.KEY); EMT_PROGRESS.grant(1e6)")   # every theme open (js/progress.js)
+    page.evaluate("localStorage.removeItem(DEVART_DEBUG.KEY); EMT_PROGRESS.THEMES.forEach(function(th){delete th.special}); EMT_PROGRESS.grant(1e6)")
     if page.evaluate(f"EMT_SCENE.setLevel('{level}'), EMT_SCENE.level") != level:
         problems.append(f"{tag}: setLevel didn't change the level")
     if page.evaluate("document.documentElement.dataset.level") != level:
@@ -822,6 +825,8 @@ def play_scene(browser, level="vaporwave"):
     page.click("#pe-save")
     page.reload()
     page.wait_for_function("window.DEVART_DEBUG")
+    page.evaluate("EMT_PROGRESS.THEMES.forEach(function(th){delete th.special}); EMT_PROGRESS.grant(1e6)")
+    page.evaluate(f"EMT_SCENE.setLevel('{level}')")
     if not page.evaluate(f"!!DEVART_DEBUG.overrides['{lamp}'] && DEVART_DEBUG.overrides['{lamp}'].px[0] === 0"):
         problems.append(f"{tag}: an edit wasn't kept for the next visit")
     # The buttons and logo are this level's, in its palette, and the page's

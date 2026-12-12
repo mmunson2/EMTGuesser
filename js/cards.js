@@ -18,28 +18,30 @@
   // styling. Themes unlock with the player's level (js/progress.js); the
   // Scenery screen shows each as a tile (js/reward.js).
   const scene = window.EMT_SCENE;
-  // A hidden theme (vaporwave) has no tile until it's unlocked.
-  const themes = () => EMT_PROGRESS.THEMES.filter((th) => scene?.levels.includes(th.id)
-    && (!th.hidden || EMT_PROGRESS.unlocked(th.id)));
+  const themes = () => EMT_PROGRESS.THEMES.filter((th) => scene?.levels.includes(th.id));
+  let newUnlocks = [];
   function renderBadge() { $('themes-badge').textContent = t('progress.badge', { n: EMT_PROGRESS.status().level }); }
   function useTheme(id) { if (EMT_PROGRESS.unlocked(id)) scene.setLevel(id); }
   function renderThemes() {
     const st = EMT_PROGRESS.status();
+    const justUnlocked = newUnlocks.slice();
+    newUnlocks = [];
     $('themes-status').replaceChildren(REWARD.bar(st));
     $('themes-grid').replaceChildren(...themes().map((th) => {
-      const open = st.level >= th.level, current = th.id === scene.level;
+      const open = !th.special && st.level >= th.level, current = th.id === scene.level;
       const tile = document.createElement('button');
       tile.type = 'button';
       tile.className = 'theme-tile' + (open ? '' : ' locked');
+      if (justUnlocked.includes(th.id)) tile.classList.add('new-unlock');
       tile.dataset.level = th.id;
       tile.disabled = !open;
       tile.setAttribute('aria-pressed', current);
-      tile.title = open ? t('level.' + th.id) : t('themes.lockedTip', { n: th.level });   // (no name till unlocked)
+      tile.title = open ? t('level.' + th.id) : th.special ? t('themes.specialTip') : t('themes.lockedTip', { n: th.level });
       tile.append(REWARD.themeArt(th.id, !open), Object.assign(document.createElement('span'),
         { className: 'theme-name', textContent: open ? t('level.' + th.id) : t('themes.unknown') }),
         Object.assign(document.createElement('span'), { className: 'theme-state',
           textContent: !open ? '' : current ? t('themes.current') : t('themes.pick') }));
-      tile.addEventListener('click', () => { useTheme(th.id); show('start'); });   // (the one in use too)
+      tile.addEventListener('click', () => { useTheme(th.id); show('start'); });
       return tile;
     }));
   }
@@ -119,9 +121,10 @@
   const CHAPTERS = Object.entries(COURSE_CHAPTERS).sort((a, b) => a[1] - b[1]).map(([topic]) => topic);
   const pool = () => WHICH[which]().filter((q) => which !== 'coursework' || chapter === 'all' || q.topic === chapter);
   const toTests = () => which === 'entrance' && mode === 'test';
-  const isSurvival = () => which === 'vocab' && mode === 'survival';
+  const isSurvival = () => which === 'vocab';
   function renderSub() {
-    const sub = { coursework: 'chapter', entrance: 'mode', vocab: 'mode' }[which];
+    if (which === 'vocab') mode = 'survival';
+    const sub = { coursework: 'chapter', entrance: 'mode' }[which];
     $('start-sub-set').hidden = !sub;
     if (!sub) return;
     $('start-sub-legend').textContent = t('cards.' + sub);
@@ -137,7 +140,7 @@
         return label;
       }));
     } else {
-      const modes = which === 'vocab' ? ['cards', 'survival'] : ['cards', 'test'];
+      const modes = ['cards', 'test'];
       if (!modes.includes(mode)) mode = 'cards';
       $('start-sub').replaceChildren(...modes.map((id) => choice('mode', id,
         t('cards.mode.' + id, { n: WHICH[which]().length }), id === mode)));
@@ -158,13 +161,16 @@
     return badge;
   }
   function renderStart() {
-    if (!WHICH[which]().length) which = 'coursework';
+    if (!WHICH[which]().length && which !== 'focused') which = 'coursework';
     renderSub();
-    $('start-browse').hidden = toTests();
+    const focusedEmpty = which === 'focused' && !WHICH.focused().length;
+    $('start-empty').hidden = !focusedEmpty;
+    $('start-browse').hidden = toTests() || focusedEmpty;
+    $('start-go').hidden = focusedEmpty;
     $('start-go').textContent = t(toTests() ? 'cards.toTests' : 'start.go');
-    $('start-go').disabled = !toTests() && !pool().length;   // (a chapter a phone can't ask)
+    $('start-go').disabled = !toTests() && !pool().length;
     $('start-which').replaceChildren(...Object.entries(WHICH).map(([id, of]) => choice('which', id,
-      t('cards.which.' + id, { n: of().length }), id === which, !of().length,
+      t('cards.which.' + id, { n: of().length }), id === which, !of().length && id !== 'focused',
       t('cards.which.' + id + '.tip'))));
   }
   renderStart();
@@ -427,6 +433,7 @@
       return li;
     }));
     const award = EMT_PROGRESS.award(right / total, null, wasSurvival ? svCount : undefined);
+    if (award.unlocked.length) newUnlocks = award.unlocked.slice();
     if (wasSurvival) award.gameLabel = 'reward.survived';
     $('done-reward').replaceChildren(REWARD.panel(award, scene && useTheme));
     q$('hearts').hidden = true;
