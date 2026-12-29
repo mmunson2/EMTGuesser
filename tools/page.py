@@ -1,17 +1,20 @@
 """Fetch a source page as plain text (cached) and grep it, to check a clue's
 facts against the page it cites.
 
-    tools/page.py URL [REGEX ...]        print matches with context, or the
-                                         cache path and size with no REGEX
-    tools/page.py -q QUESTION_ID [REGEX ...]   the page question QUESTION_ID cites
+    make page ARGS="URL [REGEX ...]"    print matches with context, or the
+                                        cache path and size with no REGEX
+    make page ARGS="-q QUESTION_ID [REGEX ...]"   the page question QUESTION_ID cites
 
-Pages are cached as text in <data>/pages/ (see tools/paths.py); delete a
-file to refetch it. Regexes are case-insensitive.
+Pages are cached as text in <data>/pages/ (see tools/paths.py), named
+from the URL plus a short hash of it; delete a file to refetch it.
+Regexes are case-insensitive. HTTP and network errors end with one line.
 """
 
+import hashlib
 import html
 import re
 import sys
+import urllib.error
 import urllib.request
 from html.parser import HTMLParser
 
@@ -46,9 +49,19 @@ class Text(HTMLParser):
 
 def text_of(url):
     PAGES.mkdir(parents=True, exist_ok=True)
-    path = PAGES / (re.sub(r"[^A-Za-z0-9]+", "_", url.split("://", 1)[-1]).strip("_")[:150] + ".txt")
+    # readable but cut short, so a short hash of the whole URL keeps long ones apart
+    slug = re.sub(r"[^A-Za-z0-9]+", "_", url.split("://", 1)[-1]).strip("_")[:150]
+    path = PAGES / f"{slug}_{hashlib.sha1(url.encode()).hexdigest()[:10]}.txt"
+    old = PAGES / f"{slug}.txt"   # cached before the hash: its first line is its URL
+    if not path.exists() and old.exists() and old.read_text().split("\n", 1)[0] == url:
+        path = old
     if not path.exists():
-        text = strip(fetch(url))
+        try:
+            text = strip(fetch(url))
+        except urllib.error.HTTPError as e:
+            sys.exit(f"{url}: HTTP {e.code} {e.reason}")
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            sys.exit(f"{url}: {getattr(e, 'reason', e)}")
         if len(text) < MIN_CHARS:
             # PubMed and some others answer scripts with a cookie wall or 403,
             # headless Chrome included. Not cached, so a retry refetches.

@@ -5,31 +5,83 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-t="cards.title"></title>
 <link rel="stylesheet" href="css/styles.css">
+<script src="js/progress.js"></script>
+<script src="js/level.js"></script>
 </head>
 <body class="cards">
+<!-- The street behind the cards (js/scene.js): drawn, not read. -->
+<canvas id="scene" class="scene" aria-hidden="true"></canvas>
 <header class="bar">
-  <h1 data-t="cards.title"></h1>
+  <h1 class="logo"><svg class="logo-art" role="img" data-t-aria-label="cards.title"><use href="#ico-logo"/></svg></h1>
+  <button type="button" class="bar-level" id="themes-open" data-t-title="themes.openTip">
+    <span data-t="level.label"></span> <b class="bar-badge" id="themes-badge"></b></button>
+  <button type="button" class="bar-profile" id="profile-open" data-t-title="profile.openTip" data-t-aria-label="profile.openTip"><svg class="bar-profile-icon" viewBox="0 0 12 14" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="M4 0h4v1H4zM3 1h1v2H3zM8 1h1v2H8zM4 1h4v1H4zM4 3h4v1H4zM2 4h3v1H2zM7 4h3v1H7zM1 5h4v1H1zM7 5h4v1H7zM0 6h5v1H0zM7 6h5v1H7zM5 4h2v3H5zM0 7h12v1H0zM0 8h12v1H0zM0 9h2v1H0zM10 9h2v1h-2zM1 10h2v1H1zM9 10h2v1H9zM0 11h3v1H0zM9 11h3v1H9zM0 12h4v1H0zM8 12h4v1H8zM0 13h5v1H0zM7 13h5v1H7z"/></svg></button>
+  <button type="button" class="tile-btn bar-dev" id="dev-open" data-t-title="dev.link" data-t-aria-label="dev.link"><svg class="icon" aria-hidden="true"><use href="#ico-devart"/></svg></button>
 </header>
 <main>
+<div class="cards-deck">
   <form class="modal-card" id="start-form">
-    <p class="modal-intro" data-t="cards.intro"></p>
     <fieldset>
       <legend data-t="cards.which"></legend>
       <div class="choices" id="start-which"></div>
     </fieldset>
-    <fieldset>
-      <legend data-t="start.count"></legend>
-      <div class="choices" id="start-counts"></div>
+    <fieldset id="start-sub-set" hidden>
+      <legend id="start-sub-legend"></legend>
+      <div class="choices" id="start-sub"></div>
     </fieldset>
+    <p class="start-empty" id="start-empty" data-t="focused.empty" hidden></p>
     <div class="modal-actions">
-      <span class="start-links">
-        <a class="cards-viewer" href="test.html" data-t="tests.link"></a>
-        <a class="cards-viewer" href="index.html?viewer" data-t="cards.viewer"></a>
-      </span>
+      <button type="button" id="start-demo" data-t="demo.open" data-t-title="demo.openTip"></button>
+      <button type="button" id="start-browse" data-t="browse.open" data-t-title="browse.openTip"></button>
       <button type="submit" class="primary" id="start-go" data-t="start.go"></button>
     </div>
   </form>
+  <!-- Scenery: every theme as a tile, unlocked by player level (js/progress.js). -->
+  <section class="modal-card themes" id="themes" hidden>
+    <div class="browse-head">
+      <button type="button" class="browse-back" id="themes-back" data-t="browse.back"></button>
+      <h2 data-t="themes.title"></h2>
+    </div>
+    <div id="themes-status"></div>
+    <div class="theme-grid" id="themes-grid"></div>
+  </section>
+  <section class="modal-card profile" id="profile" hidden>
+    <div class="browse-head">
+      <button type="button" class="browse-back" id="profile-back" data-t="browse.back"></button>
+      <h2 data-t="profile.title"></h2>
+    </div>
+    <div id="profile-xp"></div>
+    <div class="profile-stats" id="profile-stats"></div>
+    <div class="profile-banks" id="profile-banks"></div>
+    <div class="profile-sync" id="profile-sync">
+      <div class="profile-sync-title" data-t="sync.title"></div>
+      <p class="profile-sync-hint" data-t="sync.hint"></p>
+      <div class="profile-sync-actions">
+        <button type="button" class="profile-sync-btn" id="sync-export" data-t="sync.export"></button>
+        <button type="button" class="profile-sync-btn" id="sync-import" data-t="sync.import"></button>
+      </div>
+      <div id="sync-panel" hidden>
+        <textarea class="profile-sync-code" id="sync-code" rows="4" spellcheck="false"></textarea>
+        <div class="profile-sync-actions">
+          <button type="button" class="profile-sync-btn" id="sync-copy" data-t="sync.copy" hidden></button>
+          <button type="button" class="profile-sync-btn primary" id="sync-apply" data-t="sync.apply" hidden></button>
+        </div>
+        <p class="profile-sync-msg" id="sync-msg" hidden></p>
+      </div>
+    </div>
+  </section>
+  <section class="modal-card browse" id="browse" hidden>
+    <div class="browse-head">
+      <button type="button" class="browse-back" id="browse-back" data-t="browse.back"></button>
+      <h2 id="browse-title"></h2>
+    </div>
+    <input class="browse-filter" id="browse-filter" type="search" autocomplete="off" spellcheck="false"
+           data-t-placeholder="browse.filter" data-t-aria-label="browse.filter">
+    <p class="browse-count" id="browse-count"></p>
+    <ol class="browse-list" id="browse-list"></ol>
+  </section>
   <section class="quiz" id="quiz" hidden>
+    <div class="quiz-hearts" id="quiz-hearts" hidden></div>
     <div class="quiz-head">
       <span class="quiz-topic" id="quiz-topic"></span>
       <span class="quiz-progress" id="quiz-progress"></span>
@@ -41,7 +93,7 @@
              data-t-placeholder="quiz.textPlaceholder" data-t-aria-label="cards.answerLabel">
     </form>
     <div class="quiz-result" id="quiz-result" hidden>
-      <p class="quiz-verdict" id="quiz-verdict"></p>
+      <p class="quiz-verdict" id="quiz-verdict" aria-live="polite"></p>
       <ul class="quiz-keys" id="quiz-keys" hidden></ul>
       <p class="quiz-answer" id="quiz-answer"></p>
       <p class="quiz-explain" id="quiz-explain"></p>
@@ -60,17 +112,88 @@
   <section class="modal-card" id="done" hidden>
     <h2 data-t="done.title"></h2>
     <p class="done-score" id="done-score"></p>
+    <div id="done-reward"></div>
     <ul class="done-topics" id="done-topics"></ul>
     <ol class="done-list" id="done-list"></ol>
     <div class="modal-actions">
       <button type="button" class="primary" id="done-again" data-t="done.again"></button>
     </div>
   </section>
+</div>
 </main>
+<!-- Dev art: every sprite, its size and the file name a replacement should
+     use, and the pixel editor. Filled by js/devart.js from js/icons.js and
+     js/scenery.js, so it never goes stale. -->
+  <div class="sheet dev" id="dev" hidden>
+    <div class="card dev-card" role="dialog" aria-modal="true" aria-labelledby="dev-title">
+      <div id="dev-index">
+        <h2 id="dev-title" data-t="dev.title"></h2>
+        <p class="sheet-line" data-t="dev.line"></p>
+        <div class="dev-levels" id="dev-levels" role="tablist" data-t-aria-label="level.label"></div>
+        <div id="dev-list" role="tabpanel"></div>
+        <div class="sheet-actions">
+          <button type="button" id="dev-close" class="primary" data-t="dev.close"></button>
+        </div>
+      </div>
+      <!-- The pixel editor: one sprite at a time, in the 32-colour palette. -->
+      <div class="pe" id="pe" hidden>
+        <div class="pe-head">
+          <button type="button" id="pe-back" class="pe-btn" data-t-title="pe.key.back" data-t-aria-label="pe.key.back"><svg class="icon" aria-hidden="true"><use href="#ico-back"/></svg></button>
+          <code id="pe-name"></code>
+          <span class="pe-edited" id="pe-edited" data-t="pe.edited" hidden></span>
+        </div>
+        <div class="pe-bar">
+          <div class="pe-tools" id="pe-tools" role="toolbar" data-t-aria-label="pe.tools">
+            <button type="button" data-tool="pencil" class="pe-btn" data-t-title="pe.key.pencil" data-t-aria-label="pe.key.pencil"><svg class="icon" aria-hidden="true"><use href="#ico-pencil"/></svg></button>
+            <button type="button" data-tool="line" class="pe-btn" data-t-title="pe.key.line" data-t-aria-label="pe.key.line"><svg class="icon" aria-hidden="true"><use href="#ico-line"/></svg></button>
+            <button type="button" data-tool="rect" class="pe-btn" data-t-title="pe.key.rect" data-t-aria-label="pe.key.rect"><svg class="icon" aria-hidden="true"><use href="#ico-rect"/></svg></button>
+            <button type="button" data-tool="rectfill" class="pe-btn" data-t-title="pe.key.rectfill" data-t-aria-label="pe.key.rectfill"><svg class="icon" aria-hidden="true"><use href="#ico-rectfill"/></svg></button>
+            <button type="button" data-tool="circle" class="pe-btn" data-t-title="pe.key.circle" data-t-aria-label="pe.key.circle"><svg class="icon" aria-hidden="true"><use href="#ico-circle"/></svg></button>
+            <button type="button" data-tool="circlefill" class="pe-btn" data-t-title="pe.key.circlefill" data-t-aria-label="pe.key.circlefill"><svg class="icon" aria-hidden="true"><use href="#ico-circlefill"/></svg></button>
+            <button type="button" data-tool="fill" class="pe-btn" data-t-title="pe.key.fill" data-t-aria-label="pe.key.fill"><svg class="icon" aria-hidden="true"><use href="#ico-bucket"/></svg></button>
+          </div>
+          <div class="pe-opts">
+            <button type="button" id="pe-grid" aria-pressed="true" class="pe-btn" data-t-title="pe.key.grid" data-t-aria-label="pe.key.grid"><svg class="icon" aria-hidden="true"><use href="#ico-grid"/></svg></button>
+            <button type="button" id="pe-undo" class="pe-btn" data-t-title="pe.key.undo" data-t-aria-label="pe.key.undo"><svg class="icon" aria-hidden="true"><use href="#ico-undo"/></svg></button>
+            <button type="button" id="pe-redo" class="pe-btn" data-t-title="pe.key.redo" data-t-aria-label="pe.key.redo"><svg class="icon" aria-hidden="true"><use href="#ico-redo"/></svg></button>
+            <span class="pe-sep"></span>
+            <button type="button" id="pe-zoom-out" class="pe-btn" data-t-title="pe.key.zoomOut" data-t-aria-label="pe.key.zoomOut"><svg class="icon" aria-hidden="true"><use href="#ico-zoomout"/></svg></button>
+            <output class="pe-zoom" id="pe-zoom"></output>
+            <button type="button" id="pe-zoom-in" class="pe-btn" data-t-title="pe.key.zoomIn" data-t-aria-label="pe.key.zoomIn"><svg class="icon" aria-hidden="true"><use href="#ico-zoomin"/></svg></button>
+            <span class="pe-sep"></span>
+            <label class="pe-dim"><span data-t="pe.w"></span> <input type="number" id="pe-w" min="1" max="256"></label>
+            <label class="pe-dim"><span data-t="pe.h"></span> <input type="number" id="pe-h" min="1" max="256"></label>
+          </div>
+        </div>
+        <div class="pe-main">
+          <div class="pe-stage" id="pe-stage"><canvas id="pe-canvas"></canvas></div>
+          <div class="pe-side">
+            <div class="pe-palette" id="pe-palette" role="radiogroup" data-t-aria-label="pe.palette"></div>
+            <p class="pe-hint" data-t="pe.hint"></p>
+            <h4 data-t="pe.preview"></h4>
+            <div class="pe-preview" id="pe-preview"></div>
+          </div>
+        </div>
+        <div class="sheet-actions pe-actions">
+          <button type="button" id="pe-revert" class="pe-btn" data-t-title="pe.key.revert" data-t-aria-label="pe.key.revert"><svg class="icon" aria-hidden="true"><use href="#ico-revert"/></svg></button>
+          <button type="button" id="pe-download" class="pe-btn" data-t-title="pe.key.download" data-t-aria-label="pe.key.download"><svg class="icon" aria-hidden="true"><use href="#ico-download"/></svg></button>
+          <button type="button" id="pe-play" class="pe-btn" data-t-title="pe.key.play" data-t-aria-label="pe.key.play"><svg class="icon" aria-hidden="true"><use href="#ico-look"/></svg></button>
+          <button type="button" id="pe-save" class="pe-btn" data-t-title="pe.key.save" data-t-aria-label="pe.key.save"><svg class="icon" aria-hidden="true"><use href="#ico-use"/></svg></button>
+        </div>
+      </div>
+    </div>
+  </div>
 <script src="i18n/en.js"></script>
+<script src="i18n/vocab.en.js"></script>
 <script src="i18n/questions.en.js"></script>
 <script src="js/grade.js"></script>
 <script src="js/focus.js"></script>
+<script src="js/stats.js"></script>
+<script src="js/icons.js"></script>
+<script src="js/scenery.js"></script>
+<script src="js/scene.js"></script>
+<script src="js/reward.js"></script>
 <script src="js/cards.js"></script>
+<script src="js/devart.js"></script>
 </body>
 </html>

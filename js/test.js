@@ -15,8 +15,11 @@
   const startForm = $('start-form'), testForm = $('test');
   let test = null, sitting = [], submitted = false;
 
+  // { test id: last percent }; anything else stored there counts as none.
   const scores = () => {
-    try { return JSON.parse(localStorage.getItem(SCORES_KEY) ?? localStorage.getItem(OLD_KEY)) ?? {}; } catch { return {}; }
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(SCORES_KEY) ?? localStorage.getItem(OLD_KEY)); } catch { /* none */ }
+    return saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
   };
   function shuffled(list) {
     const a = list.slice();
@@ -36,8 +39,8 @@
       const input = Object.assign(document.createElement('input'),
         { type: 'radio', name: 'test', value: tst.id, checked: tst.id === picked });
       const span = document.createElement('span');
-      span.textContent = t('tests.name', { n: i + 1 })
-        + (tst.id in last ? ' · ' + t('tests.last', { pct: last[tst.id] }) : '');
+      span.textContent = tst.id in last ? t('tests.nameLast', { n: i + 1, pct: last[tst.id] })
+        : t('tests.name', { n: i + 1 });
       label.append(input, span);
       return label;
     }));
@@ -56,20 +59,25 @@
       choices: shuffled([item.correct, ...item.close, ...item.wrong]) }));
     $('test-title').textContent = t('tests.heading', { n: TESTS.indexOf(test) + 1, count: sitting.length });
     $('test-score').hidden = $('test-topics').hidden = $('test-retake').hidden = true;
+    $('test-reward').replaceChildren();
     $('test-submit').hidden = false;
     $('test-list').replaceChildren(...sitting.map((s, i) => {
+      // Each question's choices are a radio group named by its prompt.
       const li = document.createElement('li');
       const prompt = document.createElement('p');
       prompt.className = 'test-prompt';
+      prompt.id = 'test-q' + i;
       prompt.textContent = t('done.number', { n: i + 1 }) + ' ' + s.item.prompt;
       const options = document.createElement('div');
       options.className = 'test-options';
+      options.setAttribute('role', 'radiogroup');
+      options.setAttribute('aria-labelledby', prompt.id);
       options.append(...s.choices.map((text, j) => {
         const label = document.createElement('label');
         label.className = 'test-option';
         const input = Object.assign(document.createElement('input'), { type: 'radio', name: 'q' + i, value: j });
         const span = document.createElement('span');
-        span.textContent = String.fromCharCode(65 + j) + '. ' + text;
+        span.textContent = t('tests.choice', { letter: t('tests.letters')[j], text });
         label.append(input, span);
         return label;
       }));
@@ -93,10 +101,15 @@
       const pick = chosen(i) === '' ? null : s.choices[Number(chosen(i))];
       s.right = pick === s.item.correct;
       s.li.className = s.right ? 'right' : 'wrong';
+      // Marked in words as well as colour.
       s.li.querySelectorAll('.test-option').forEach((label, j) => {
         label.querySelector('input').disabled = true;
-        if (s.choices[j] === s.item.correct) label.classList.add('correct');
-        else if (s.choices[j] === pick) label.classList.add('picked');
+        const yours = s.choices[j] === pick, correct = s.choices[j] === s.item.correct;
+        if (correct) label.classList.add('correct');
+        else if (yours) label.classList.add('picked');
+        const tags = [yours && t('tests.yours'), correct && t('tests.correct')].filter(Boolean);
+        if (tags.length) label.querySelector('span').append(Object.assign(document.createElement('em'),
+          { className: 'test-tag', textContent: ' ' + tags.join(' ') }));
       });
       const notes = [];
       if (!pick) notes.push(Object.assign(document.createElement('p'),
@@ -132,9 +145,13 @@
       return Object.assign(document.createElement('li'), { textContent: t('done.topic', {
         topic: t('quiz.topic.' + topic), right: of.filter((s) => s.right).length, total: of.length }) });
     }));
+    // XP for the test, the day's bonus and streak (js/progress.js); a theme
+    // it unlocks is picked on the notecards' Scenery screen.
+    $('test-reward').replaceChildren(REWARD.panel(EMT_PROGRESS.award(right / total)));
     $('test-score').hidden = $('test-topics').hidden = false;
     $('test-submit').hidden = true;
     $('test-retake').hidden = false;
+    $('test-score').focus();
     try { localStorage.setItem(SCORES_KEY, JSON.stringify({ ...scores(), [test.id]: pct })); } catch { /* private mode */ }
     window.scrollTo(0, 0);
   }
