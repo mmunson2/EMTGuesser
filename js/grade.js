@@ -5,8 +5,7 @@
 // accents, punctuation, "the"/"of"/"and"/"or" and plurals don't matter,
 // number words count as digits, and longer words forgive a typo. A word
 // also starts a closed compound of it and another key word ("heart" is in
-// "heartbeat", "blood" in "bloodstream"). Loaded
-// before js/viewer.js, which shares `distance`.
+// "heartbeat", "blood" in "bloodstream").
 window.GRADE = (function () {
   const STOP = new Set(['the', 'a', 'an', 'of', 'and', 'or', 'to', 'is', 'are']);
   const NUMBERS = Object.fromEntries(['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven',
@@ -114,5 +113,5 @@ window.GRADE = (function () {
   const total = (list) => list.reduce((sum, h) => sum + h.score, 0);
   const points = (n) => String(Math.round(n * 100) / 100);
 
-  return { grade, tokens, distance, total, points };
+  return { grade, tokens, total, points };
 })();

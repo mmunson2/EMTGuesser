@@ -248,10 +248,13 @@ disabled, hidden ones absent.
 
 Motion is smooth: the street scrolls in device pixels (`snap`, `sxOf`); each
 parallax layer keeps its shape fixed to its own columns and slides as a whole;
-the sea's glints are in screen px. Beacons alternate every `FLASH_MS`; the body
-dips a pixel over a bump every `BUMP_EVERY` art px. The canvas redraws only
-when the scroll or a beacon changes (and at 25 fps while something animates).
-Art is 3x (2x under 700 px wide).
+the sea's glints are in screen px. Ranges step together (`slides`): each moves
+only when the one in front does, else it seems to shake against it (`make
+check` asserts this); a `depth` 1/2 or 1/3 of the nearer range's steps evenly.
+Beacons alternate every `FLASH_MS`; the body dips a pixel over a bump every
+`BUMP_EVERY` art px. The canvas redraws only when the scroll or a beacon
+changes (and at 25 fps while something animates). Art is 3x (2x under 700 px
+wide).
 
 Things drawn as many tiny rects are baked once: range tiles, power lines'
 sagging wires (`wireSpan`), rain streaks. Each layer is painted only down to

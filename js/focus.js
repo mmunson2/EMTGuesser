@@ -1,7 +1,7 @@
 // Focused questions: the ids of questions the player marked to review,
-// kept in localStorage so the viewer and the notecards share one list.
-// (Lists from before may hold `name-<part id>` ids of the old generated
-// name-it questions; the pages ignore ids that match no question.)
+// kept in localStorage so the notecards and practice tests share one list.
+// (Old lists may hold ids of questions since removed; the pages ignore ids
+// that match no question.)
 window.FOCUS = (() => {
   // A list saved before the split from AnatomyGuesser is read from its key.
   const KEY = 'emtguesser.focused', OLD_KEY = 'anatomyguesser.focused';

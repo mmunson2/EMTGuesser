@@ -13,12 +13,15 @@ import sys
 
 from playwright.sync_api import sync_playwright
 
-from browser import CHROME_ARGS
 from paths import CARDS_HTML, ROOT
 
 OUT = ROOT / "img" / "scenery"
 W, H = 176, 104            # art px saved
 VIEW = (640, 640)          # css px: under 700 wide, so the art is 2x
+# Drawn in software, so a tile is the same on any computer: GRAB halves the 2x
+# canvas by sampling right between two pixels, and a GPU may take the other
+# one (the far ranges, which move in half art px, come out different).
+CHROME_ARGS = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
 # Where each level is shot: the sprite put mid-screen (EMT_SCENE.show),
 # the art px to move the frame right of it (+) or left, and (optional)
 # the art px to raise it (Seattle: up the Space Needle to its top), and
@@ -31,7 +34,7 @@ VIEW = (640, 640)          # css px: under 700 wide, so the art is 2x
 # cooling tower and a works). Every shot freezes the clock and animation
 # frames on a fresh page, so it comes out the same every run.
 SPOTS = {
-    "seattle": ("space_needle", 0, 40),
+    "seattle": ("public_market", 0),
     "alpine": ("heustadel", 0, 40),
     "soviet": ("chimneys", 60, 0, 90, 8),
     "medieval": ("windmill", 0),

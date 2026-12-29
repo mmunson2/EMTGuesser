@@ -1,7 +1,7 @@
 """Time the pages' hot paths in headless Chrome, to find and prove speedups.
 
     make perf                 # everything
-    make perf ARGS="--scene"  # one section: --scene, --cards, --viewer
+    make perf ARGS="--scene"  # one section: --scene, --cards
     make perf ARGS="--pixels <scratchpad>/scene.json"   # scene pixels: save, then compare
     make perf ARGS="--profile \"EMT_SCENE.setLevel('seattle'); EMT_SCENE.setWeather('stormy')\""
 
@@ -11,10 +11,8 @@ long drive (the street dealt far, as after an hour of play), and each
 day/night level's costly states (night lights, rain, snow, dust, the
 medieval mills); the first change to a weather not built yet (the stall
 its scene's build costs) is timed on its own. Cards: the start screen, a
-deck and Browse over a full results history (js/stats.js). Viewer: the
-page's load event and the time to a usable body, and how many frames it
-renders while nothing moves. Headless Chrome draws in software, so
-compare runs with each other, not with a real browser.
+deck and Browse over a full results history (js/stats.js). Headless Chrome
+draws in software, so compare runs with each other, not with a real browser.
 
 --pixels draws the scene in fixed states and saves a hash of each; run it
 again after a change to the drawing, and it lists the states whose pixels
@@ -36,7 +34,6 @@ import sys
 
 from playwright.sync_api import sync_playwright
 
-from browser import app
 from paths import CARDS_HTML
 
 TIME = r"""([fn, n]) => {
@@ -158,44 +155,6 @@ def cards(browser):
           "document.getElementById('browse-back').click()", 5)
     page.evaluate("localStorage.clear()")
     page.close()
-
-
-# When the viewer sets window.ANATOMY_DEBUG (the end of js/viewer.js: a
-# usable body), in ms since the navigation began.
-USABLE_AT = """Object.defineProperty(window, 'ANATOMY_DEBUG', { configurable: true,
-  get() { return this.__debug; }, set(v) { this.__debug = v; window.__usableAt = performance.now(); } })"""
-
-
-def viewer(page):
-    print("viewer:")
-    page.add_init_script(USABLE_AT)
-    page.reload()
-    page.wait_for_function("window.ANATOMY_DEBUG", timeout=60000)
-    page.wait_for_load_state("load")
-    usable, loaded = page.evaluate("[window.__usableAt, performance.getEntriesByType('navigation')[0].loadEventEnd]")
-    print(f"  {'load event (HTML and scripts)':<44} {loaded:8.0f} ms")
-    print(f"  {'to a usable body (ANATOMY_DEBUG set)':<44} {usable:8.0f} ms")
-    frames = page.evaluate("""() => new Promise((done) => {
-      const D = window.ANATOMY_DEBUG, r = D.renderer, render = r.render.bind(r);
-      let n = 0; r.render = (...a) => { n++; render(...a); };
-      setTimeout(() => { r.render = render; done(n); }, 2000);
-    })""")
-    print(f"  {'renders in 2 s with nothing moving':<44} {frames:8d}")
-    # ... but every change must still show: a camera moved by code, a part
-    # highlighted, the camera put back with nothing else changing.
-    shown = page.evaluate("""async () => {
-      const D = window.ANATOMY_DEBUG, r = D.renderer, render = r.render.bind(r);
-      let n = 0; r.render = (...a) => { n++; render(...a); };
-      const frame = () => new Promise((done) => setTimeout(done, 400));
-      const counts = [];
-      for (const step of [() => D.showPart('liver'), () => D.showPart(null),
-        () => { D.camera.position.x += 0.5; D.controls.update(); }, () => D.showPart(null)]) {
-        n = 0; step(); await frame(); counts.push(n);
-      }
-      r.render = render;
-      return counts;
-    }""")
-    print(f"  {'renders after each change (none may be 0)':<44} {shown}")
 
 
 FROZEN = """(() => {
@@ -338,7 +297,7 @@ def profile(browser, setup, n=300):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    for s in ("scene", "cards", "viewer"):
+    for s in ("scene", "cards"):
         ap.add_argument("--" + s, action="store_true")
     ap.add_argument("--pixels", metavar="FILE")
     ap.add_argument("--profile", metavar="JS", help="profile draw() at 2x after this setup JS")
@@ -351,24 +310,16 @@ def main():
         with sync_playwright() as p:
             browser = p.chromium.launch(channel="chrome", headless=True, args=["--disable-gpu"])
             return pixels(browser, o.pixels)
-    every = not (o.scene or o.cards or o.viewer)
-    # The scene and cards in a browser of their own, without the viewer
-    # rendering beside them; the 2D canvas in software, so a draw's time
-    # includes painting it.
-    if every or o.scene or o.cards:
-        with sync_playwright() as p:
-            browser = p.chromium.launch(channel="chrome", headless=True, args=["--disable-gpu"])
-            if every or o.scene:
-                scene(browser, 1)
-                scene(browser, 2)
-            if every or o.cards:
-                cards(browser)
-            browser.close()
-    if every or o.viewer:
-        with app(800, 600) as page:
-            viewer(page)
-            for e in page.errors:
-                print(e)
+    every = not (o.scene or o.cards)
+    # The 2D canvas in software, so a draw's time includes painting it.
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel="chrome", headless=True, args=["--disable-gpu"])
+        if every or o.scene:
+            scene(browser, 1)
+            scene(browser, 2)
+        if every or o.cards:
+            cards(browser)
+        browser.close()
     return 0
 
 

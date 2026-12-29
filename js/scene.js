@@ -849,6 +849,20 @@
   var dpr = 1, ox = 0;           // device px per CSS px; where street x 0 is on screen, CSS px
   function snap(v) { return Math.round(v * dpr) / dpr; }
   function sxOf(x) { return snap(x * S + ox); }
+  /** How far each range (far to near) has slid at street position d, in
+   * whole device px. A range steps only when the one in front of it does,
+   * and the nearest only when the street does: rounded each on its own, a
+   * far range's steps fell between the nearer one's, and against it the
+   * range shook back and forth. The steps come evenly if its `depth` is a
+   * simple share of the nearer one's (1/2, 1/3). */
+  function slides(d) {
+    var out = [], px = Math.round(d * S * dpr), depth = 1;
+    for (var i = LOOK.ranges.length - 1; i >= 0; i--) {
+      px = out[i] = Math.floor(px * (LOOK.ranges[i].depth / depth) + 1e-6);   // (+: 3 * 1/3 is 1, not a hair under)
+      depth = LOOK.ranges[i].depth;
+    }
+    return out;
+  }
   // A sprite with `frames` (and `frame_ms`) turns on its own: name_f1..
   // are its other frames, shown in turn by the clock (the Great Wheel).
   var framedMs = 0, paintNow = 0;   // the quickest framed sprite last drawn (tick redraws at its rate); paint's time
@@ -1403,7 +1417,7 @@
     // at least its `rise` above the base.
     var streetTop = Math.min(vh, base * S + drop(1));
     streetDrop = drop(1);
-    var ranges = LOOK.ranges, rangeTop = [];
+    var ranges = LOOK.ranges, rangeTop = [], slid = slides(dist);
     for (var ri = ranges.length - 1, below = streetTop; ri >= 0; ri--) {
       below = rangeTop[ri] = Math.min(below, (base - ranges[ri].rise) * S + drop(rangeLift(ranges[ri])));
     }
@@ -1480,8 +1494,8 @@
       if (leave >= 1) return;
       var nm = swapSky[cl.name] || cl.name, a = art[nm], fly = 0, bob = 0;
       if (art[nm + '_f1'] && MOTION) {                  // a bird: flies on by itself, flapping now and then
-        var t = now / 1000;
-        fly = t * FLY_SPEED * S; bob = Math.round(Math.sin(t * 0.9) * 2);
+        var t = now / 1000, spd = (SKY_ART[nm] && SKY_ART[nm].fly_speed) || FLY_SPEED;
+        fly = t * spd * S; bob = Math.round(Math.sin(t * 0.9) * 2);
         var f = Math.floor(t * FLAP_FPS) % FLAP.length;
         a = art[nm + FLAP[f]] || a;
       } else if (SKY_ART[nm] && SKY_ART[nm].glide && MOTION) {   // a glider (`glide` art px/s): flies right, rising and sinking slowly
@@ -1494,13 +1508,16 @@
 
     // Mountains: the level's ranges, far to near (neon ridge lines, or
     // snow caps and shaded slopes). Each range's shape is
-    // fixed to its own columns and slides as a whole (sub-pixel, in device
-    // px), so its edges never shimmer. Each fills down past the bottom, for
-    // when the camera is up.
+    // fixed to its own columns and slides as a whole (in whole device px,
+    // in step with the range in front: slides()), so its edges never
+    // shimmer. Each fills down past the bottom, for when the camera is up.
     function range(rg, bottom, ri) {
       var share = rangeLift(rg);
       lift(share);
-      var off = dist * rg.depth, u0 = Math.floor(off), shift = snap(-(off - u0) * S);
+      // CSS px it has slid, the art column at the left edge, and where that
+      // starts. (A hair less at a zoom like 125%, where art columns would
+      // start exactly mid-pixel, and flicker as that rounds either way.)
+      var off = (slid[ri] - (S * dpr % 1 ? 0.005 : 0)) / dpr, u0 = Math.floor(off / S), shift = u0 * S - off;
       bottom = Math.min(vh, bottom + S) - drop(share);      // in the layer's own px
       // Cached tiles (rangeTile), only their rows from the first painted
       // one down to where the nearer range's solid fill starts (it hides
@@ -2290,6 +2307,9 @@
     /** For tests: the street dealt so far, and dealing it on to art x. */
     get street() { return street; },
     dealTo: function (x) { dealTo(x); },
+    /** For tests: how far each range (far to near) has slid at street
+     * position d, in device px. */
+    slides: function (d) { return slides(d); },
     /** For tests: the rain alone, as each animation frame draws it (on
      * #scene-rain, over the street). */
     drawRain: function () { drawRain(performance.now()); }

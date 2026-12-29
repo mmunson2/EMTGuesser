@@ -1,9 +1,5 @@
 // Notecards (cards.html), where index.html sends everyone: the Coursework,
-// Vocab and Entrance Exam typed questions, with the same grader
-// (js/grade.js) and result layout as the viewer's text questions. On a
-// computer the 3D body opens beside the card when it's needed (an embedded
-// index.html?viewer&embed); phones, which can't load it well, skip the
-// questions that need it.
+// Vocab and Entrance Exam typed questions, graded by js/grade.js.
 (function () {
   const t = (key, vars = {}) => (I18N[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '');
   document.querySelectorAll('[data-t]').forEach((el) => { el.textContent = t(el.dataset.t); });
@@ -56,12 +52,8 @@
       if (!$('themes').hidden) renderThemes();
     });
   } else $('themes-open').hidden = true;
-  const PHONE = navigator.userAgentData?.mobile || /Mobi|iPhone|iPod/.test(navigator.userAgent)
-    || (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600);
-  // Typed questions only, and on a phone not those about a highlighted part
-  // (`show`). The rest (click the part, name it) are the viewer's.
   const ALL = CATEGORIES.flatMap((c) => c.questions);
-  const POOL = ALL.filter((q) => q.type === 'text' && !(PHONE && q.show));
+  const POOL = ALL.filter((q) => q.type === 'text');
   const QUIZ_LEN = 10;           // every quiz is 10 cards (fewer if the set is smaller)
   const startForm = $('start-form'), quizEl = $('quiz'), doneEl = $('done'), browseEl = $('browse');
   const guessInput = q$('guess'), submitBtn = q$('submit');
@@ -179,40 +171,6 @@
     if (set[e.target.name]) { set[e.target.name](e.target.value); renderStart(); }
   });
 
-  // The 3D body beside the card: the viewer in an iframe, made the first
-  // time it's opened. It opens by itself for a question with a highlighted
-  // part (`show`), and closes again after one unless the player opened it.
-  const bodyEl = $('cards-body'), bodyBtn = q$('body');
-  let frame = null, frameReady = false, bodyAuto = false;
-  bodyBtn.hidden = PHONE;
-  bodyBtn.title = t('cards.bodyTip');
-  function setBody(open, auto = false) {
-    bodyEl.hidden = !open;
-    bodyAuto = open && auto;
-    bodyBtn.textContent = t(open ? 'cards.bodyHide' : 'cards.bodyShow');
-    bodyBtn.setAttribute('aria-pressed', open);
-    if (open && !frame) {
-      frame = Object.assign(document.createElement('iframe'), { src: 'index.html?viewer&embed', title: t('cards.bodyTip') });
-      bodyEl.append(frame);
-    }
-    syncBody();
-  }
-  // Tell the viewer what to highlight: this question's part, or nothing.
-  let bodyShow = null;
-  function syncBody() {
-    // (A file:// page's origin, 'null' or 'file://', can't be a target.)
-    if (frameReady && !bodyEl.hidden) frame.contentWindow.postMessage({ show: bodyShow }, /^https?:$/.test(location.protocol) ? location.origin : '*');
-  }
-  window.addEventListener('message', (e) => {
-    if (frame && e.source === frame.contentWindow && e.data?.viewerReady) {
-      frameReady = true;
-      bodyEl.querySelector('.cards-body-loading').hidden = true;
-      syncBody();
-    }
-  });
-  bodyBtn.addEventListener('click', () => setBody(bodyEl.hidden));
-  setBody(false);
-
   // Pixel-art hearts for survival mode, rendered from the scene's sprites.
   function heartCanvas(name) {
     const data = scene?.data;
@@ -261,14 +219,176 @@
     }
   }
 
+  // Profile screen: stats computed from STATS, FOCUS, progress and test scores.
+  const profileEl = $('profile');
+  function bankMastery(list) {
+    const lasts = list.map((q) => STATS.of(q.id).at(-1));
+    const tried = lasts.filter((s) => s !== undefined).length;
+    const pct = list.length ? Math.round((100 * lasts.reduce((a, s) => a + (s ?? 0), 0)) / list.length) : 0;
+    return { tried, total: list.length, pct };
+  }
+  function masteryLevel(pct, tried) { return !tried ? 'none' : pct >= 80 ? 'high' : pct >= 50 ? 'mid' : 'low'; }
+  function renderProfile() {
+    syncPanel.hidden = true;
+    syncMsg.hidden = true;
+    const st = EMT_PROGRESS.status();
+    $('profile-xp').replaceChildren(REWARD.bar(st));
+    const stats = $('profile-stats');
+    const stat = (value, label) => {
+      const box = el('div', 'profile-stat');
+      box.append(el('div', 'profile-stat-value', String(value)), el('div', 'profile-stat-label', t(label)));
+      return box;
+    };
+    const totalTried = POOL.filter((q) => STATS.of(q.id).length).length;
+    stats.replaceChildren(
+      stat(st.games, 'profile.games'),
+      stat(st.streak, 'profile.streak'),
+      stat(totalTried, 'profile.tried'),
+      stat(FOCUS.ids().filter((id) => POOL.some((q) => q.id === id)).length, 'profile.focused'));
+    const banks = $('profile-banks');
+    const BANKS = [
+      { key: 'coursework', list: () => POOL.filter((q) => window.COURSE_QUESTIONS.includes(q)) },
+      { key: 'vocab', list: () => POOL.filter((q) => window.VOCAB_QUESTIONS.includes(q)) },
+    ];
+    banks.replaceChildren(...BANKS.map(({ key, list }) => {
+      const m = bankMastery(list());
+      const level = masteryLevel(m.pct, m.tried);
+      const box = el('div', 'profile-bank');
+      const head = el('div', 'profile-bank-head');
+      head.append(el('span', 'profile-bank-name', t('cards.which.' + key, { n: m.total })),
+        el('span', 'profile-bank-pct ' + level, m.tried ? t('profile.bankMastery', { pct: m.pct }) : t('profile.bankNone')));
+      const detail = el('div', 'profile-bank-detail', t('profile.bankTried', { tried: m.tried, total: m.total }));
+      const bar = el('div', 'profile-bank-bar');
+      const fill = el('div', 'profile-bank-fill ' + level);
+      fill.style.width = (m.tried ? m.pct : 0) + '%';
+      bar.append(fill);
+      box.append(head, detail, bar);
+      return box;
+    }));
+  }
+  $('profile-open').addEventListener('click', () => show(profileEl.hidden ? 'profile' : 'start'));
+  $('profile-back').addEventListener('click', () => show('start'));
+
+  // Sync: export/import all progress as a compressed code.
+  const SYNC_KEYS = ['emtguesser.progress', 'emtguesser.stats', 'emtguesser.focused',
+    'emtguesser.level', 'emtguesser.tests'];
+  const SYNC_PREFIX = 'EMT1:';
+  async function deflate(bytes) {
+    const cs = new CompressionStream('deflate-raw');
+    const writer = cs.writable.getWriter();
+    writer.write(bytes);
+    writer.close();
+    const chunks = [];
+    const reader = cs.readable.getReader();
+    for (;;) { const { done, value } = await reader.read(); if (done) break; chunks.push(value); }
+    const out = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
+    let off = 0;
+    for (const c of chunks) { out.set(c, off); off += c.length; }
+    return out;
+  }
+  async function inflate(bytes) {
+    const ds = new DecompressionStream('deflate-raw');
+    const writer = ds.writable.getWriter();
+    writer.write(bytes);
+    writer.close();
+    const chunks = [];
+    const reader = ds.readable.getReader();
+    for (;;) { const { done, value } = await reader.read(); if (done) break; chunks.push(value); }
+    const out = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
+    let off = 0;
+    for (const c of chunks) { out.set(c, off); off += c.length; }
+    return out;
+  }
+  async function exportCode() {
+    const data = {};
+    for (const k of SYNC_KEYS) {
+      const v = localStorage.getItem(k);
+      if (v != null) data[k] = v;
+    }
+    if (!Object.keys(data).length) return null;
+    const json = new TextEncoder().encode(JSON.stringify(data));
+    const compressed = await deflate(json);
+    let b64 = '';
+    for (let i = 0; i < compressed.length; i += 2048)
+      b64 += String.fromCharCode(...compressed.subarray(i, i + 2048));
+    return SYNC_PREFIX + btoa(b64);
+  }
+  async function importCode(code) {
+    code = code.trim();
+    if (!code.startsWith(SYNC_PREFIX)) throw new Error('bad prefix');
+    const b64 = code.slice(SYNC_PREFIX.length);
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const json = new TextDecoder().decode(await inflate(bytes));
+    const data = JSON.parse(json);
+    if (!data || typeof data !== 'object') throw new Error('bad data');
+    for (const k of SYNC_KEYS) {
+      if (k in data) localStorage.setItem(k, data[k]);
+    }
+    return data;
+  }
+  const syncPanel = $('sync-panel'), syncCode = $('sync-code'), syncMsg = $('sync-msg');
+  const syncCopy = $('sync-copy'), syncApply = $('sync-apply');
+  let syncMode = null;
+  function showMsg(text, ok) {
+    syncMsg.textContent = text;
+    syncMsg.className = 'profile-sync-msg ' + (ok ? 'ok' : 'err');
+    syncMsg.hidden = false;
+  }
+  $('sync-export').addEventListener('click', async () => {
+    syncMsg.hidden = true;
+    syncMode = 'export';
+    try {
+      const code = await exportCode();
+      if (!code) { showMsg(t('sync.empty'), false); syncPanel.hidden = true; return; }
+      syncCode.value = code;
+      syncCode.readOnly = true;
+      syncCopy.hidden = false;
+      syncApply.hidden = true;
+      syncPanel.hidden = false;
+      syncCode.select();
+    } catch { showMsg(t('sync.badCode'), false); }
+  });
+  $('sync-import').addEventListener('click', () => {
+    syncMsg.hidden = true;
+    syncMode = 'import';
+    syncCode.value = '';
+    syncCode.readOnly = false;
+    syncCopy.hidden = true;
+    syncApply.hidden = false;
+    syncPanel.hidden = false;
+    syncCode.focus();
+  });
+  syncCopy.addEventListener('click', () => {
+    navigator.clipboard?.writeText(syncCode.value).then(() => showMsg(t('sync.copied'), true));
+  });
+  syncApply.addEventListener('click', async () => {
+    syncMsg.hidden = true;
+    try {
+      const data = await importCode(syncCode.value);
+      const prog = JSON.parse(data['emtguesser.progress'] || '{}');
+      const stats = JSON.parse(data['emtguesser.stats'] || '{}');
+      const tried = Object.keys(stats).filter((k) => Array.isArray(stats[k]) && stats[k].length).length;
+      showMsg(t('sync.applied', { games: prog.games || 0, tried, level: EMT_PROGRESS.status().level }), true);
+      window.dispatchEvent(new CustomEvent('emt-progress'));
+      if (data['emtguesser.level']) {
+        document.documentElement.dataset.level = EMT_PROGRESS.allowed(data['emtguesser.level']);
+        window.EMT_SCENE?.setLevel(EMT_PROGRESS.allowed(data['emtguesser.level']));
+      }
+      renderProfile();
+    } catch { showMsg(t('sync.badCode'), false); }
+  });
+
   function show(screen) {
-    if (screen !== 'quiz' && bodyAuto) setBody(false);
     if (screen !== 'quiz') { window.EMT_SCENE?.cruise(); survival = false; }
     if (screen === 'start') renderStart();
     if (screen === 'browse') renderBrowse();
     if (screen === 'themes') renderThemes();
+    if (screen === 'profile') renderProfile();
     if (scene) renderBadge();
     $('themes').hidden = screen !== 'themes';
+    profileEl.hidden = screen !== 'profile';
     browseEl.hidden = screen !== 'browse';
     startForm.hidden = screen !== 'start';
     quizEl.hidden = screen !== 'quiz';
@@ -306,10 +426,6 @@
     q$('topic').textContent = t('quiz.topic.' + question.topic);
     q$('prompt').textContent = question.prompt;
     showFocus();
-    bodyShow = question.show ?? null;
-    if (!PHONE && question.show) setBody(true, bodyEl.hidden || bodyAuto);
-    else if (bodyAuto) setBody(false);
-    else syncBody();
     q$('result').hidden = q$('override').hidden = true;
     q$('reveal').textContent = t(survival ? 'survival.reveal' : 'quiz.reveal');
     guessInput.value = '';
@@ -445,8 +561,7 @@
 
   // Browse: every question of the chosen set with its answer, in bank
   // order, narrowed by a filter on the words of the question, answer and
-  // topic, each with a focus toggle (and, on a computer, Show on body for
-  // one about a highlighted part).
+  // topic, each with a focus toggle.
   const browseList = $('browse-list'), browseFilter = $('browse-filter');
   const focusLabel = (btn, id) => {
     const on = FOCUS.has(id);
@@ -466,12 +581,6 @@
       const head = el('div', 'quiz-head');
       head.append(el('span', 'quiz-topic', t('quiz.topic.' + q.topic)), historyOf(q));
       const tools = el('span', 'browse-tools');
-      if (!PHONE && q.show) {
-        const body = el('button', 'browse-body', t('browse.showBody'));
-        body.type = 'button';
-        body.addEventListener('click', () => { bodyShow = q.show; setBody(true, true); });
-        tools.append(body);
-      }
       const star = el('button', 'quiz-focus');
       star.type = 'button';
       focusLabel(star, q.id);
@@ -550,5 +659,5 @@
   });
 
   // For tools/check.py. Not used by the page itself.
-  window.CARDS_DEBUG = { renderThemes, pool: POOL, chosen: pool, question: () => question, frame: () => frame, deck: () => deck, buildDeck, survival: () => survival };
+  window.CARDS_DEBUG = { renderThemes, pool: POOL, chosen: pool, question: () => question, deck: () => deck, buildDeck, survival: () => survival };
 })();

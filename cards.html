@@ -15,6 +15,7 @@
   <h1 class="logo"><svg class="logo-art" role="img" data-t-aria-label="cards.title"><use href="#ico-logo"/></svg></h1>
   <button type="button" class="bar-level" id="themes-open" data-t-title="themes.openTip">
     <span data-t="level.label"></span> <b class="bar-badge" id="themes-badge"></b></button>
+  <button type="button" class="bar-profile" id="profile-open" data-t-title="profile.openTip" data-t-aria-label="profile.openTip"><svg class="bar-profile-icon" viewBox="0 0 12 14" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="M4 0h4v1H4zM3 1h1v2H3zM8 1h1v2H8zM4 1h4v1H4zM4 3h4v1H4zM2 4h3v1H2zM7 4h3v1H7zM1 5h4v1H1zM7 5h4v1H7zM0 6h5v1H0zM7 6h5v1H7zM5 4h2v3H5zM0 7h12v1H0zM0 8h12v1H0zM0 9h2v1H0zM10 9h2v1h-2zM1 10h2v1H1zM9 10h2v1H9zM0 11h3v1H0zM9 11h3v1H9zM0 12h4v1H0zM8 12h4v1H8zM0 13h5v1H0zM7 13h5v1H7z"/></svg></button>
   <button type="button" class="tile-btn bar-dev" id="dev-open" data-t-title="dev.link" data-t-aria-label="dev.link"><svg class="icon" aria-hidden="true"><use href="#ico-devart"/></svg></button>
 </header>
 <main>
@@ -43,6 +44,31 @@
     </div>
     <div id="themes-status"></div>
     <div class="theme-grid" id="themes-grid"></div>
+  </section>
+  <section class="modal-card profile" id="profile" hidden>
+    <div class="browse-head">
+      <button type="button" class="browse-back" id="profile-back" data-t="browse.back"></button>
+      <h2 data-t="profile.title"></h2>
+    </div>
+    <div id="profile-xp"></div>
+    <div class="profile-stats" id="profile-stats"></div>
+    <div class="profile-banks" id="profile-banks"></div>
+    <div class="profile-sync" id="profile-sync">
+      <div class="profile-sync-title" data-t="sync.title"></div>
+      <p class="profile-sync-hint" data-t="sync.hint"></p>
+      <div class="profile-sync-actions">
+        <button type="button" class="profile-sync-btn" id="sync-export" data-t="sync.export"></button>
+        <button type="button" class="profile-sync-btn" id="sync-import" data-t="sync.import"></button>
+      </div>
+      <div id="sync-panel" hidden>
+        <textarea class="profile-sync-code" id="sync-code" rows="4" spellcheck="false"></textarea>
+        <div class="profile-sync-actions">
+          <button type="button" class="profile-sync-btn" id="sync-copy" data-t="sync.copy" hidden></button>
+          <button type="button" class="profile-sync-btn primary" id="sync-apply" data-t="sync.apply" hidden></button>
+        </div>
+        <p class="profile-sync-msg" id="sync-msg" hidden></p>
+      </div>
+    </div>
   </section>
   <section class="modal-card browse" id="browse" hidden>
     <div class="browse-head">
@@ -75,7 +101,6 @@
     </div>
     <div class="quiz-actions">
       <button type="button" id="quiz-quit" class="quiz-quit" data-t="quiz.quit"></button>
-      <button type="button" id="quiz-body" class="quiz-body" aria-pressed="false" hidden></button>
       <button type="button" id="quiz-focus" class="quiz-focus" aria-pressed="false"></button>
       <button type="button" id="quiz-override" data-t="quiz.override"
               data-t-title="quiz.overrideTip" hidden></button>
@@ -95,9 +120,6 @@
     </div>
   </section>
 </div>
-<aside class="cards-body" id="cards-body" hidden>
-  <p class="cards-body-loading" data-t="cards.bodyLoading"></p>
-</aside>
 </main>
 <!-- Dev art: every sprite, its size and the file name a replacement should
      use, and the pixel editor. Filled by js/devart.js from js/icons.js and

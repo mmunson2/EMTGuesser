@@ -1,55 +1,38 @@
-"""Check the questions, the names and the model against each other, in the
-real page (headless Chrome).
+"""Check the questions and the app in headless Chrome.
 
     make check                # errors and warnings; exits 1 on any error
-    make check ARGS=--gaps    # also list parts without aliases
 
-Errors: page or console errors on any page; a question whose answer, `also`, `show` or
-`focus` names no part or system; a text question whose own answer fails
-its keys, or whose `tests` don't pass or fail as listed; or whose `source` or `topic` doesn't exist;
-duplicate question ids; a target part with no `part.<id>` name; an i18n key
-the page uses but en.js lacks; two parts sharing a typed name or alias (the
-typed answer would be ambiguous); for every scenery level (EMT_SCENE.levels):
+Errors: page or console errors on any page; a text question whose own answer
+fails its keys, or whose `tests` don't pass or fail as listed; or whose
+`source` or `topic` doesn't exist; duplicate question ids; an i18n key the
+page uses but en.js lacks; for every scenery level (EMT_SCENE.levels):
 off-palette pixels (the street and the rain canvas), a lamp, tree or parked
 car in front of a `grand` building, a missing `level.<id>` name, and more.
-Warnings: i18n part/alias keys for parts that don't exist.
 """
 
 import re
 import sys
 
 from browser import PHONE, app
-from paths import INDEX_HTML, ROOT
+from paths import ROOT
 
-# Overlay names js/viewer.js knows (its `overlays`).
-OVERLAYS = ["quadrants"]
-
-CHECKS = r"""(OVERLAYS) => {
-  const D = window.ANATOMY_DEBUG, errors = [], warnings = [], info = [];
-  const parts = BODY_DATA.parts;
-  const targets = [...new Set(parts.filter((p) => p.kind === 'target').map((p) => p.id))];
-  const systems = new Set(parts.map((p) => p.system));
-  const bodiesOf = (id) => [...new Set(parts.filter((p) => p.id === id).map((p) => p.sex ?? 'both'))];
-  // Groups (BODY_DATA.groups) answer questions like parts, and have names.
-  const groups = Object.keys(BODY_DATA.groups);
-  const exists = (id) => targets.includes(id) || groups.includes(id);
-  const named = [...targets, ...groups];
+CHECKS = r"""() => {
+  const D = window.CARDS_DEBUG, errors = [], warnings = [];
 
   // Text questions: keys well formed, the model answer passes its own
   // grader, and the optional `tests` pass or fail as they say.
   function checkText(q, where) {
     if (typeof q.answer !== 'string') errors.push(`${where}: text answer must be the model answer`);
     if (!Array.isArray(q.keys) || !q.keys.length || q.keys.some((k) => !Array.isArray(k) || !k.length
-        || k.some((w) => typeof w !== 'string' || !D.GRADE.tokens(w).length)))
+        || k.some((w) => typeof w !== 'string' || !GRADE.tokens(w).length)))
       { errors.push(`${where}: keys must be non-empty lists of words`); return; }
     if (q.need && q.need > q.keys.length) errors.push(`${where}: need ${q.need} > ${q.keys.length} keys`);
-    if (q.show && !exists(q.show)) errors.push(`${where}: no target part "${q.show}" to show`);
-    if (typeof q.answer === 'string' && !D.GRADE.grade(q, q.answer).right)
-      errors.push(`${where}: its own answer doesn't pass: ${JSON.stringify(D.GRADE.grade(q, q.answer))}`);
+    if (typeof q.answer === 'string' && !GRADE.grade(q, q.answer).right)
+      errors.push(`${where}: its own answer doesn't pass: ${JSON.stringify(GRADE.grade(q, q.answer))}`);
     for (const text of q.tests?.pass ?? [])
-      if (!D.GRADE.grade(q, text).right) errors.push(`${where}: test should pass: "${text}"`);
+      if (!GRADE.grade(q, text).right) errors.push(`${where}: test should pass: "${text}"`);
     for (const text of q.tests?.fail ?? [])
-      if (D.GRADE.grade(q, text).right) errors.push(`${where}: test should fail: "${text}"`);
+      if (GRADE.grade(q, text).right) errors.push(`${where}: test should fail: "${text}"`);
   }
 
   // The grader's closed compounds: a key word heads one ("heartbeat"), but
@@ -58,9 +41,9 @@ CHECKS = r"""(OVERLAYS) => {
   [[['heart'], 'heartbeat', true], [['back'], 'backbone', true], [['art'], 'artery', false],
    [['child'], 'children', false], [['hypo'], 'hypothermia', false], [['pulse'], 'pulseless', false]]
     .forEach(([key, text, want]) => {
-      if (D.GRADE.grade({ keys: [key] }, text).right !== want) errors.push(`grade: "${key}" in "${text}" should be ${want}`);
+      if (GRADE.grade({ keys: [key] }, text).right !== want) errors.push(`grade: "${key}" in "${text}" should be ${want}`);
     });
-  if (D.GRADE.grade({ keys: [['absent']], forbid: ['pulse'] }, 'absent, pulseless').forbidden.length)
+  if (GRADE.grade({ keys: [['absent']], forbid: ['pulse'] }, 'absent, pulseless').forbidden.length)
     errors.push('grade: forbidding "pulse" also forbids "pulseless"');
 
   // Questions.
@@ -72,67 +55,30 @@ CHECKS = r"""(OVERLAYS) => {
       seen.set(q.id, cat.id);
       if (q.type === 'text') {
         checkText(q, where);
-      } else {
-        const answers = q.answers ?? [q.answer];
-        for (const id of [...answers, ...(q.also ?? [])])
-          if (!exists(id)) errors.push(`${where}: no target part "${id}"`);
       }
-      if (q.answer && q.answers) errors.push(`${where}: has both answer and answers`);
-      for (const s of [].concat(q.focus ?? []))
-        if (!systems.has(s)) errors.push(`${where}: focus "${s}" is not a system`);
-      if (q.overlay && !OVERLAYS.includes(q.overlay)) errors.push(`${where}: unknown overlay "${q.overlay}"`);
-      if (q.impact && !D.IMPACTS[q.impact]) errors.push(`${where}: unknown impact site "${q.impact}"`);
       if (!SOURCES[q.source]) errors.push(`${where}: unknown source "${q.source}"`);
       if (['coursework', 'vocab'].includes(cat.id) !== (q.source === 'aaos'))
         errors.push(`${where}: Coursework and Vocab questions, and only they, cite the course textbook (aaos)`);
       if (!I18N['quiz.topic.' + q.topic]) errors.push(`${where}: no quiz.topic.${q.topic} in en.js`);
-      if (!q.prompt || (!q.explain && q.type !== 'text')) errors.push(`${where}: missing prompt or explain`);
-      if (q.type && !['text', 'name'].includes(q.type)) errors.push(`${where}: unknown type "${q.type}"`);
+      if (!q.prompt) errors.push(`${where}: missing prompt`);
       if (q.url && !/^https:\/\//.test(q.url)) warnings.push(`${where}: url isn't https: ${q.url}`);
     }
   }
 
-  // Names and aliases.
-  for (const id of named) if (!I18N['part.' + id]) errors.push(`part "${id}" has no part.${id} in en.js`);
-  for (const key of Object.keys(I18N)) {
-    const m = key.match(/^(part|alias)\.(.+)$/);
-    if (m && !exists(m[2]) && !parts.some((p) => p.id === m[2])) warnings.push(`en.js: ${key} names no part`);
-  }
-  const owner = new Map();
-  for (const id of named) {
-    const names = [I18N['part.' + id] ?? id, ...(I18N['alias.' + id]?.split('|') ?? [])];
-    for (const name of names) {
-      const key = D.nameKey(name);
-      if (owner.has(key) && owner.get(key).id !== id)
-        errors.push(`"${name}" (${id}) and "${owner.get(key).name}" (${owner.get(key).id}) type the same`);
-      owner.set(key, { id, name });
-    }
-  }
-
   // Keys the page builds from data.
-  const need = [
-    ...[...systems].filter((s) => s !== 'integumentary').map((s) => 'system.' + s),
-    ...CATEGORIES.flatMap((c) => ['category.' + c.id, 'category.' + c.id + '.tip']),
-    ...named.map(D.namePromptKey),
-  ];
+  const need = CATEGORIES.flatMap((c) => ['category.' + c.id, 'category.' + c.id + '.tip']);
   for (const key of new Set(need)) if (!(key in I18N)) errors.push(`no ${key} in en.js`);
-  for (const id of D.MANY) if (!exists(id)) warnings.push(`MANY in viewer.js names no part "${id}"`);
 
-  // Coverage, for --gaps.
-  const noAlias = named.filter((id) => !I18N['alias.' + id]);
-  info.push(`${noAlias.length} parts without aliases: ${noAlias.join(', ')}`);
-  const oneBody = targets.filter((id) => !bodiesOf(id).includes('both') && bodiesOf(id).length === 1);
-  info.push(`one body only: ${oneBody.map((id) => id + ' (' + bodiesOf(id)[0] + ')').join(', ')}`);
   const counts = CATEGORIES.map((c) => `${c.id} ${c.questions.length}`).join(', ');
-  const summary = `${targets.length} target parts, ${parts.length} meshes; clues: ${counts}`;
-  return { errors, warnings, info, summary };
+  const summary = `clues: ${counts}`;
+  return { errors, warnings, summary };
 }"""
 
 
 def static_keys():
     """i18n keys named literally in the pages and their scripts."""
     html = "".join((ROOT / name).read_text() for name in ("index.html", "cards.html", "test.html"))
-    js = "".join((ROOT / "js" / name).read_text() for name in ("viewer.js", "cards.js", "test.js", "devart.js", "reward.js"))
+    js = "".join((ROOT / "js" / name).read_text() for name in ("cards.js", "test.js", "devart.js", "reward.js"))
     keys = set(re.findall(r'data-t(?:-[a-z-]+)?="([^"]+)"', html))
     keys |= set(re.findall(r"\bt\('([^'{}+]+)'[,)]", js))
     return keys
@@ -150,27 +96,20 @@ def choose(page, name, value):
 
 
 def play(page):
-    """Smoke test through the UI: a few quiz questions in every category
-    and body. Page errors land in page.errors; returns problems the UI
-    shows."""
+    """Smoke test through the UI: a few quiz questions in every category.
+    Page errors land in page.errors; returns problems the UI shows."""
     problems = []
-    # Stop drawing: Playwright waits for animation frames before each click,
-    # and every frame is a slow software render.
-    page.evaluate("ANATOMY_DEBUG.renderer.setAnimationLoop(null)")
     cats = page.evaluate("CATEGORIES.map((c) => c.id)")
-    for body in ("male", "female"):
-        for cat in cats:
-            choose(page, "body", body)
-            choose(page, "category", cat)
-            page.click("#start-go")
-            for _ in range(2 if cat != "entrance" else 6):
-                prompt = page.inner_text("#quiz-prompt")
-                page.click("#quiz-reveal")
-                if not prompt or not page.inner_text("#quiz-verdict"):
-                    problems.append(f"{body}/{cat}: empty prompt or verdict")
-                page.click("#quiz-next")
-            page.click("#quiz-quit")
-            page.click("#new-quiz")
+    for cat in cats:
+        choose(page, "which", cat)
+        page.click("#start-go")
+        for _ in range(2):
+            prompt = page.inner_text("#quiz-prompt")
+            page.click("#quiz-reveal")
+            if not prompt or not page.inner_text("#quiz-verdict"):
+                problems.append(f"{cat}: empty prompt or verdict")
+            page.click("#quiz-next")
+        page.click("#quiz-quit")
     problems += play_focused(page)
     problems += play_text(page)
     return problems
@@ -185,85 +124,57 @@ def play_focused(page):
     if not page.evaluate("FOCUS.has('old')"):
         problems.append("focus: the old anatomyguesser.focused list isn't read")
     page.evaluate("localStorage.removeItem('anatomyguesser.focused')")
-    choose(page, "category", "entrance")
+    choose(page, "which", "entrance")
     page.click("#start-go")
     prompt = page.inner_text("#quiz-prompt")
     page.click("#quiz-focus")
     if page.get_attribute("#quiz-focus", "aria-pressed") != "true":
         problems.append("focus: button didn't toggle on")
     page.click("#quiz-quit")
-    page.click("#new-quiz")
-    choose(page, "category", "focused")
+    choose(page, "which", "focused")
     page.click("#start-go")
     if page.inner_text("#quiz-prompt") != prompt or page.text_content("#quiz-progress") != "Question 1 of 1":
         problems.append(f"focus: Focused asked {page.inner_text('#quiz-prompt')!r}, not {prompt!r}")
     page.click("#quiz-focus")
     page.click("#quiz-quit")
-    page.click("#new-quiz")
     if not page.is_disabled("#start-go"):
         problems.append("focus: Focused can start with nothing focused")
-    choose(page, "category", "entrance")
+    choose(page, "which", "entrance")
     return problems
 
 
 def play_text(page):
-    """An Entrance Exam text question answered with its own model answer
-    (right), then with nonsense (wrong, then overruled), then a click or
-    name question, which must not show the text question's keywords."""
+    """A text question answered with its own model answer (right), then
+    with nonsense (wrong, then overruled)."""
     problems = []
-    choose(page, "category", "entrance")
-    choose(page, "count", 0)
+    choose(page, "which", "entrance")
     page.click("#start-go")
-    tried, after_text = 0, False
-    while tried < 2 or not after_text:
-        kind = page.evaluate("ANATOMY_DEBUG.question().type")
-        if kind == "text":
-            answer = page.evaluate("ANATOMY_DEBUG.question().answer") if tried == 0 else "zzz"
-            page.fill("#quiz-guess", answer)
-            page.press("#quiz-guess", "Enter")
-            verdict = page.inner_text("#quiz-verdict")
-            if tried == 0 and "Correct" not in verdict:
-                problems.append(f"entrance: model answer graded {verdict!r}")
-            if tried == 1:
-                page.click("#quiz-override")
-                if "right" not in page.inner_text("#quiz-verdict"):
-                    problems.append("entrance: I was right didn't change the verdict")
-            tried += 1
-        else:
-            page.click("#quiz-reveal")
-            if tried and (page.is_visible("#quiz-keys") or page.is_visible("#quiz-answer")):
-                problems.append(f"entrance: a {kind or 'click'} question shows a text question's keywords")
-            after_text = after_text or tried > 0
-        if page.is_hidden("#quiz-next"):
-            problems.append("entrance: no Next button")
-            break
-        if page.inner_text("#quiz-next") == "Finish":
-            break
-        page.click("#quiz-next")
+    answer = page.evaluate("CARDS_DEBUG.question().answer")
+    page.fill("#quiz-guess", answer)
+    page.press("#quiz-guess", "Enter")
+    if "Correct" not in page.inner_text("#quiz-verdict"):
+        problems.append(f"entrance: model answer graded {page.inner_text('#quiz-verdict')!r}")
+    page.click("#quiz-next")
+    page.fill("#quiz-guess", "zzz")
+    page.press("#quiz-guess", "Enter")
+    page.click("#quiz-override")
+    if "right" not in page.inner_text("#quiz-verdict"):
+        problems.append("entrance: I was right didn't change the verdict")
     page.click("#quiz-quit")
-    page.click("#new-quiz")
     return problems
 
 
 def play_cards(browser):
-    """index.html on a phone: it must go to the notecards (cards.html)
-    without fetching the 3D body, which offer only typed questions that
-    need no highlighted part, and play through a short quiz."""
+    """cards.html on a phone: typed questions only, and play through a
+    short quiz."""
     problems = []
     context = browser.new_context(**PHONE)
     page = context.new_page()
-    fetched = []
-    page.on("request", lambda r: fetched.append(r.url))
     watch(page, "cards", problems)
-    page.goto(INDEX_HTML.as_uri())
-    page.wait_for_url("**/cards.html")
+    page.goto((ROOT / "cards.html").as_uri())
     page.wait_for_function("window.CARDS_DEBUG")
-    heavy = [u for u in fetched if u.endswith(("bodydata.js", "three.min.js", "viewer.js"))]
-    if heavy:
-        problems.append(f"cards: a phone still fetched {heavy}")
-    bad = page.evaluate("CARDS_DEBUG.pool.filter((q) => q.type !== 'text' || q.show).map((q) => q.id)")
-    if bad or not page.evaluate("CARDS_DEBUG.pool.length"):
-        problems.append(f"cards: pool empty or holds questions that need the body: {bad}")
+    if not page.evaluate("CARDS_DEBUG.pool.length"):
+        problems.append("cards: pool is empty")
     page.click("#start-go")
     # Second question: one of two prefixes, for half a point.
     # (The deck may hold it already: swap that copy for a card not in the deck.)
@@ -391,51 +302,6 @@ TEST_CHECKS = r"""() => {
 }"""
 
 
-def play_desktop_cards(browser):
-    """cards.html on a computer: it asks the `show` questions too, opens the
-    body beside a card about a highlighted part, highlights that part in the
-    embedded viewer, and closes the body again on the next plain question."""
-    problems = []
-    page = browser.new_page(viewport={"width": 1200, "height": 800})
-    watch(page, "desktop cards", problems)
-    page.goto((ROOT / "cards.html").as_uri())
-    page.wait_for_function("window.CARDS_DEBUG")
-    if not page.evaluate("CARDS_DEBUG.pool.some((q) => q.show)"):
-        problems.append("desktop cards: no questions about a highlighted part")
-    if page.is_visible("#cards-body"):
-        problems.append("desktop cards: the body shows before it's needed")
-    page.click("#start-go")
-    # Put a `show` question next, then a plain one after it.
-    page.evaluate("""() => {
-      const pool = CARDS_DEBUG.pool;
-      CARDS_DEBUG.deck().push(pool.find((q) => !q.show), pool.find((q) => q.show));
-    }""")
-    page.click("#quiz-reveal")
-    page.click("#quiz-next")
-    show = page.evaluate("CARDS_DEBUG.question().show")
-    if not page.is_visible("#cards-body"):
-        problems.append("desktop cards: the body didn't open for a highlighted part")
-    else:
-        page.wait_for_selector("#cards-body iframe")
-        page.wait_for_function("document.querySelector('#cards-body .cards-body-loading').hidden", timeout=60000)
-        frame = next(f for f in page.frames if "embed" in f.url)
-        page.wait_for_timeout(300)
-        marked = frame.evaluate("""(show) => ANATOMY_DEBUG.meshesOf(show)
-          .every((m) => m.material.color.getHex() === parseInt(getComputedStyle(document.documentElement)
-            .getPropertyValue('--mark-pick').trim().slice(1), 16))""", show)
-        if not marked:
-            problems.append(f"desktop cards: the embedded body didn't highlight {show}")
-        if frame.is_visible("#start"):
-            problems.append("desktop cards: the embedded body shows its start screen")
-    page.click("#quiz-reveal")
-    page.click("#quiz-next")
-    if page.is_visible("#cards-body"):
-        problems.append("desktop cards: the body stayed open after the highlighted part's question")
-    page.click("#quiz-body")
-    if not page.is_visible("#cards-body"):
-        problems.append("desktop cards: Show body didn't open the body")
-    page.close()
-    return problems
 
 
 PALETTE_CHECK = """() => {
@@ -721,8 +587,21 @@ def play_scene(browser, level="vaporwave"):
     }""")
     if unknown:
         problems.append(f"{tag}: landmarks.names that are no far sprite: {unknown}")
-    # (polled: right after load, software GL in headless Chrome can manage
-    # only a frame or two a second while the body viewer starts up)
+    # As the street goes by no range slides back, on the screen or against
+    # the one in front of it: it would seem to shake (slides() in js/scene.js).
+    shaky = page.evaluate("""() => {
+      const bad = new Set();
+      for (let d = 0, was = EMT_SCENE.slides(0); d < 2000; d += 0.1) {
+        const now = EMT_SCENE.slides(d);
+        now.forEach((px, i) => { if (px < was[i] || now[i + 1] - px < was[i + 1] - was[i]) bad.add(i); });
+        was = now;
+      }
+      return [...bad];
+    }""")
+    if shaky:
+        problems.append(f"{tag}: ranges that shake back and forth as the street goes by: {shaky}")
+    # (polled: right after load, headless Chrome may manage only a frame or
+    # two a second)
     start = page.evaluate("EMT_SCENE.pos")
     for _ in range(10):
         page.wait_for_timeout(500)
@@ -912,33 +791,29 @@ def scene_levels(browser):
     return levels
 
 
-def main(gaps):
-    # Small, since headless Chrome renders every frame in software.
+def main():
     with app(800, 600) as page:
         page.wait_for_timeout(500)
-        result = page.evaluate(CHECKS, OVERLAYS)
+        result = page.evaluate(CHECKS)
         en = page.evaluate("Object.keys(I18N)")
         browser = page.context.browser
         levels = scene_levels(browser)
-        problems = play(page) + play_cards(browser) + play_desktop_cards(browser)
+        problems = play(page) + play_cards(browser)
         for level in levels:
             problems += play_scene(browser, level)
         problems += play_progress(browser) + play_demo(browser) + play_tests(browser)
-        # Every level has its name for the Scenery picker.
         problems += [f"no level.{lv} in en.js (the Scenery picker's name)" for lv in levels if f"level.{lv}" not in en]
         problems += [f"no img/scenery/{lv}.png (the Scenery screen's tile): make thumbs" for lv in levels
                      if not (ROOT / "img" / "scenery" / f"{lv}.png").exists()]
         errors = page.errors + result["errors"] + problems
-    errors += [f"no {key} in en.js (used in index/cards/test.html or viewer/cards/test/devart.js)"
+    errors += [f"no {key} in en.js (used in cards/test.html or cards/test/devart/reward.js)"
                for key in sorted(static_keys() - set(en))]
     for label, rows in (("ERROR", errors), ("warning", result["warnings"])):
         for row in rows:
             print(f"{label}: {row}")
-    if gaps:
-        print("\n".join(result["info"]))
     print(f"{result['summary']}. {len(errors)} errors, {len(result['warnings'])} warnings.")
     return 1 if errors else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main("--gaps" in sys.argv[1:]))
+    sys.exit(main())

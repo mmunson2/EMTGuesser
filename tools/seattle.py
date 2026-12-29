@@ -56,22 +56,23 @@ LOOK = {
     # Painted ranges (js/scene.js rangeTile). The far one is a lone volcano
     # per slot (`volcano`), hazed blue, glaciers down its flanks; then the
     # Cascades, snow on the peaks, their feet dark with forest; then a hill
-    # of firs with no snow (`ground`, `tip`).
+    # of firs with no snow (`ground`, `tip`). Each `depth` is 1/2 or 1/3 of
+    # the next one's, so the ranges' steps come evenly (js/scene.js slides).
     "ranges": [
         {"style": "massif", "volcano": {"slope": 0.72, "round": 34, "share": 0.9, "big": 0.6, "shoulder": [52, 13]},
          "spread": 640, "rise": 18, "height": 104, "snowline": 66,
          "snow": "#ffffff", "snow_shade": "#b5d6f0", "rock": "#3f7cc0", "rock_shade": "#24508a",
-         "rock_dark": "#24508a", "foot": "#b5d6f0", "mist": [14, 44], "depth": 0.012, "seed": 3.3},
+         "rock_dark": "#24508a", "foot": "#b5d6f0", "mist": [14, 44], "depth": 0.0125, "seed": 3.3},
         {"style": "massif", "rise": 34, "height": 74, "spread": 44, "snowline": 50,
          "snow": "#ffffff", "snow_shade": "#b5d6f0", "rock": "#7a8590", "rock_shade": "#535c66",
-         "rock_dark": "#363c44", "foot": "#24573a", "mist": [24, 50], "depth": 0.04, "seed": 2.6},
+         "rock_dark": "#363c44", "foot": "#24573a", "mist": [24, 50], "depth": 0.0375, "seed": 2.6},
         # Foothills: a taller ridge thick with firs, darker with distance,
         # between the Cascades and the near hill; it hides the mountains'
         # feet when the camera rises with the helicopter.
         {"style": "forest", "rise": 22, "height": 30, "stretch": 1.7, "clearings": 0.93, "tree_rows": 10,
          "tree": "#183a2a", "tree_lit": "#24573a", "snow": "#24573a", "snow_shade": "#183a2a",
          "ground": "#24573a", "ground_shade": "#183a2a", "tip": "#24573a", "tip_shade": "#183a2a",
-         "foot": "#183a2a", "mist": [18, 30], "depth": 0.08, "seed": 7.7},
+         "foot": "#183a2a", "mist": [18, 30], "depth": 0.075, "seed": 7.7},
         {"style": "forest", "rise": 6, "height": 24, "stretch": 1.0, "clearings": 0.86, "tree_rows": 5,
          "tree": "#183a2a", "tree_lit": "#24573a", "snow": "#3d7a45", "snow_shade": "#24573a",
          "ground": "#3d7a45", "ground_shade": "#24573a", "tip": "#3d7a45", "tip_shade": "#24573a",
@@ -339,23 +340,21 @@ def space_needle():
     s.rect(int(cx), 0, int(cx) + 1, 7, "c"); s.px(int(cx), 0, "r"); s.px(int(cx) + 1, 0, "r")   # spire, a beacon
     for y in range(8, 12):                                     # its housing
         span(y, 1.5 + (y - 8) * 0.8, "w", "W")
-    for y in range(12, 18):                                    # the roof, sloping out
-        span(y, 5 + (y - 12) * 2.6, "w", "W")
+    for y in range(12, 18):                                    # the roof, curving out to the disc
+        span(y, 5 + (y - 12) * 3.0, "w", "W")
     span(18, 22, "w", "W"); span(19, 22, "W", "c")            # the halo
     for y in range(20, 24):                                    # the observation deck: glass, mullions
-        span(y, 19, "g", "G")
-        for x in range(int(cx - 18), int(cx + 19), 3):
+        span(y, 20 - (y - 20) * 0.3, "g", "G")
+        for x in range(int(cx - 18), int(cx + 19), 4):
             s.px(x, y, "c")
     span(24, 19, "W", "c")
     for y in range(25, 28):                                    # the restaurant, darker glass
         span(y, 18, "G", "H")
-        for x in range(int(cx - 17), int(cx + 18), 3):
+        for x in range(int(cx - 17), int(cx + 18), 4):
             s.px(x, y, "c")
-    for y in range(28, TOP + 2):                               # the underside: ribs narrowing to the core
+    for y in range(28, TOP + 2):                               # the underside: a smooth taper to the core
         half = 18 - (y - 28) * (18 - 5) / (TOP + 1 - 28)
         span(y, half, "W", "c")
-        for r in range(-5, 6):
-            s.px(int(round(cx + r * half / 5.5)), y, "c")
     return s
 
 
@@ -1173,7 +1172,7 @@ SKY = {
     "cloud1": cloud(34, 13, [(10, 8, 8, 5), (19, 6, 9, 6), (27, 8, 6, 5)]),
     "cloud2": cloud(22, 9, [(7, 6, 6, 3), (13, 4, 7, 4), (18, 6, 4, 3)]),
     "cloud3": cloud(46, 14, [(9, 9, 8, 5), (19, 6, 9, 7), (30, 7, 9, 6), (39, 9, 6, 4)]),
-    "floatplane": lambda: floatplane(0),
+    "floatplane": (lambda: floatplane(0), {"fly_speed": 20}),
     "floatplane_f1": lambda: floatplane(1),
     "floatplane_f2": lambda: floatplane(2),
     "gull": lambda: gull(0),
@@ -1219,7 +1218,7 @@ SPRITES = {
     "house_craftsman_red": (craftsman("x", "X", "e", "S"), 2, "town", {"door": 20}),
     "espresso_stand": (espresso_stand, 2, "town", {"grand": True}),
     "brewery": (brewery, 1, "town", {"grand": True}),
-    "st_rat": (st_rat, 1, "town", {"grand": True}),   # nothing stands in front of the window
+    "st_rat": (st_rat, 1, "town", {"grand": True, "once": True}),   # nothing stands in front of the window
     "fire_station": (fire_station, 1, "town"),
     # The open road: forest.
     "douglas_fir": (conifer(22, 62, "fir", 1), 5, "country"),

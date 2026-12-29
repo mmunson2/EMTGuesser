@@ -276,7 +276,7 @@
       b.setAttribute('aria-selected', String(name === LEVEL));
       b.tabIndex = name === LEVEL ? 0 : -1;
       b.dataset.level = name;
-      b.textContent = t('level.' + name);
+      b.textContent = unlocked(name) ? t('level.' + name) : '???';
       if (!unlocked(name)) {
         b.disabled = true;
         b.title = t('themes.lockedTip', { n: EMT_PROGRESS.themeLevel(name) });
