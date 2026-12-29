@@ -22,7 +22,7 @@
  *
  * window.EMT_SCENE: drive(), cruise(), setLevel(name), setArt(name, canvas,
  * w, h) for the pixel editor, show(name) to bring a sprite into view,
- * draw(), demo(on) (the art demo); arrive(), fly(), swap() (debug: change vehicles now), changeNext(), rescueAt(t), reactAt(t) for tests
+ * draw(), demo() (console: the art demo; demo(false) ends it); arrive(), fly(), swap() (debug: change vehicles now), changeNext(), rescueAt(t), reactAt(t) for tests
  * and screenshots. A level change fires 'emt-level' on window.
  */
 (function () {
@@ -747,8 +747,8 @@
       dist += v * dt;
     }
   }
-  /* ---- The art demo (demo(true), the start screen's Art demo button in
-   * js/cards.js): every animation once, round and round, for judging a
+  /* ---- The art demo (EMT_SCENE.demo() in the console; js/cards.js clears
+   * the cards away): every animation once, round and round, for judging a
    * level's art with nothing in front of it. A tour: the ambulance picks
    * up at a house (a heart), drops off at a hospital or clinic (a half
    * heart), picks up at a wreck (a broken heart) and calls in the
@@ -2210,7 +2210,6 @@
     get rescuePeriod() { return rescue && rescue.period; },
     rescueAt: function (t) { if (rescue) { rescue.t0 = performance.now() - t * 1000; drawn = ''; } },
     get speed() { return v; },
-    get cruiseSpeed() { return MOTION ? CRUISE : 0; },
     get pos() { return pos; },
     /** The scenery level: its name, every level's name, this one's palette. */
     get level() { return level; },
@@ -2287,11 +2286,15 @@
         dist = at.x + Math.round(sp.w / 2) - mid; pos = Math.round(dist); drawn = ''; draw();
       }
     },
-    /** The art demo on (true) or off: see demoStart. */
+    /** Console: the art demo (see demoStart); demo(false) ends it. Fires
+     * 'emt-demo' on window, for the page to clear the cards away and take
+     * the keys (js/cards.js). */
     demo: function (on) {
-      if (!MOTION) return;
-      if (on) demoStart();
+      if (!MOTION) return 'No art demo: reduced motion is on';
+      if (on !== false) demoStart();
       else if (demo) { demo = null; cruiseOn(); }
+      window.dispatchEvent(new CustomEvent('emt-demo'));
+      return demo ? 'Art demo: click the page, then \u2190/\u2192 change scenery and Esc leaves (or EMT_SCENE.demo(false))' : 'Art demo over';
     },
     get demoing() { return !!demo; },
     draw: function () { drawn = ''; draw(); },

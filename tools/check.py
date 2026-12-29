@@ -412,28 +412,33 @@ def play_progress(browser):
 
 
 def play_demo(browser):
-    """The start screen's Art demo (js/scene.js demo()): the cards and header
-    go, the ambulance sets off for a house, the arrow keys change scenery
-    and restart the tour, and Esc brings the start screen back."""
+    """The art demo (EMT_SCENE.demo() in the console), called in a quiz: the
+    cards and header go, the ambulance sets off for a house, a click leaves
+    it running, the arrow keys change scenery and restart the tour, and Esc
+    brings the same card back, and an unlocked theme."""
     problems = []
     page = browser.new_page(viewport={"width": 1200, "height": 800})
     watch(page, "demo", problems)
     page.goto((ROOT / "cards.html").as_uri())
     page.wait_for_function("window.EMT_SCENE")
+    page.click("#start-go")
+    prompt = page.inner_text("#quiz-prompt")
     page.evaluate("EMT_SCENE.setLevel('vaporwave')")
-    page.click("#start-demo")
+    page.evaluate("EMT_SCENE.demo()")
     shown = page.evaluate("[...document.body.children].filter(e => !e.matches('.scene, script') && e.getClientRects().length).length")
     if shown:
         problems.append(f"demo: {shown} things still show over the street")
     if page.evaluate("[EMT_SCENE.demoing, EMT_SCENE.mode, EMT_SCENE.stop] + ''") != "true,trip,house":
         problems.append("demo: doesn't set off for a house")
+    page.mouse.click(600, 400)
     page.keyboard.press("ArrowRight")
     if page.evaluate("[EMT_SCENE.level, EMT_SCENE.demoing, EMT_SCENE.stop] + ''") != "alpine,true,house":
         problems.append("demo: the arrow key doesn't change scenery and restart the tour")
     page.keyboard.press("Escape")
-    if page.evaluate("[EMT_SCENE.demoing, EMT_SCENE.mode, document.getElementById('start-form').offsetParent !== null] + ''") != "false,cruise,true":
-        problems.append("demo: Esc doesn't end it and bring the start screen back")
-    page.evaluate("EMT_SCENE.setLevel('vaporwave')")
+    if page.evaluate("[EMT_SCENE.demoing, EMT_SCENE.mode, EMT_SCENE.level] + ''") != "false,cruise,seattle":
+        problems.append("demo: Esc doesn't end it, on an unlocked theme")
+    if not page.is_visible("#quiz-prompt") or page.inner_text("#quiz-prompt") != prompt:
+        problems.append("demo: Esc doesn't bring the quiz back as it was")
     page.close()
     return problems
 

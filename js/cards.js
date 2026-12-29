@@ -628,34 +628,33 @@
   });
   $('browse-back').addEventListener('click', () => show('start'));
 
-  // The art demo (js/scene.js demo()): the street alone, every animation
-  // in turn. Arrow keys change the scenery; Esc or a click leaves.
-  const demoBtn = $('start-demo');
-  demoBtn.hidden = !scene || !scene.cruiseSpeed;   // reduced motion: nothing plays
+  // The art demo (EMT_SCENE.demo() in the console, js/scene.js): the street
+  // alone, every animation in turn, then back to whatever was showing.
+  // Arrow keys change the scenery; Esc leaves. (A click doesn't: it takes
+  // one to move the keys from the console to the page.)
+  let demoFrom = null;
   function demoKey(e) {
-    if (e.key === 'Escape') endDemo();
+    if (e.key === 'Escape') scene.demo(false);
     else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       const ids = scene.levels, i = ids.indexOf(scene.level);
       scene.setLevel(ids[(i + (e.key === 'ArrowRight' ? 1 : ids.length - 1)) % ids.length]);
     } else return;
     e.preventDefault();
+    e.stopPropagation();   // the dev art page may be open underneath
   }
-  function endDemo() {
-    document.body.classList.remove('demo');
-    removeEventListener('keydown', demoKey);
-    removeEventListener('pointerdown', endDemo);
-    scene.demo(false);
+  window.addEventListener('emt-demo', () => {
+    const on = scene.demoing;
+    if (on === document.body.classList.contains('demo')) return;   // called again: only the tour restarts
+    document.body.classList.toggle('demo', on);
+    if (on) {
+      demoFrom = scene.level;
+      addEventListener('keydown', demoKey, true);
+      return;
+    }
+    removeEventListener('keydown', demoKey, true);
     // The demo previews every theme; a locked one isn't kept.
     if (!EMT_PROGRESS.unlocked(scene.level)) scene.setLevel(EMT_PROGRESS.allowed(demoFrom));
-    show('start');
-  }
-  let demoFrom = null;
-  demoBtn.addEventListener('click', () => {
-    demoFrom = scene.level;
-    document.body.classList.add('demo');
-    scene.demo(true);
-    addEventListener('keydown', demoKey);
-    setTimeout(() => addEventListener('pointerdown', endDemo));   // not this click
+    if (!$('themes').hidden) renderThemes();
   });
 
   // For tools/check.py. Not used by the page itself.

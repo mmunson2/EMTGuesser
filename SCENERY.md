@@ -224,10 +224,11 @@ statue/soda `once`. Navy cards edged red and white.
 
 ## Art demo
 
-Start screen button, `EMT_SCENE.demo(on)`. `body.demo` hides everything but
-the street; a scripted tour plays each rescue loop once then leaves. ←/→ change
-level, Esc or click leaves. `demo.want` forces stop kind in `planStop`.
-`play_demo` in check.py.
+Console only: `EMT_SCENE.demo()`. `body.demo` (js/cards.js, on `emt-demo`)
+hides everything but the street; a scripted tour plays each rescue loop once
+then leaves. ←/→ change level; Esc or `demo(false)` goes back to what was
+showing (a click doesn't: it's what moves the keys from the console to the
+page). `demo.want` forces stop kind in `planStop`. `play_demo` in check.py.
 
 ## Dev art page
 
